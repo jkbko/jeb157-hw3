@@ -1,0 +1,2 @@
+"mean_beta_hat","sd_beta_hat","min_beta_hat","max_beta_hat","mean_alpha_hat","sd_of_error","mean_error","mean_beta_se","cor_with_exposure","line_intercept","line_slope","share_ci_covering_exposure"
+0.991834067858428,0.364649794629191,0.0409258246344534,2.13053670051557,0.995485697261066,0.227506789617655,-0.00816593214157213,0.234828093669388,0.781599134740606,0.00748905164340618,0.984345016215021,0.948
