@@ -40,7 +40,11 @@ session with the working directory set to its folder. It uses base R plus `woold
 and `sandwich`. A single seed, **`set.seed(`r r$seed`)`**, is set once at the top. Tables go to
 `output/tables/`, figures to `output/figures/`, and the raw `wage1` data to `data/wage1_raw.csv`.
 **Validity:** every check described below is recorded by a helper `add_check()` into
-`output/audit_checks.csv` (25 checks); the script stops with an error if any of them fails.
+`output/audit_checks.csv` (`r r$n_checks` checks); the script stops with an error if any of them fails.
+**Attempts that went wrong** are kept in the script under the comment `Attempt that went wrong`
+(seven in total, described in the relevant sections below). They are executed, and their wrong result
+is written to the audit file. Those that draw random numbers are run through a helper that restores
+the random number stream afterwards, so they do not change any reported result.
 
 ## 1. Diversification, correlation, and market exposure
 
@@ -86,6 +90,14 @@ once and drops the diagonal. Instead of 124,750 calls to `cor.test()` we use its
 vector: t = r·√((n−2)/(1−r²)) with n − 2 = 58 degrees of freedom. The p-values agree with
 `cor.test()` on 200 random pairs up to rounding error. With n = 60, a pair is significant at 5%
 when |r| > `r f(ct$critical_abs_r, 3)`.
+
+**An attempt that went wrong.** Applying the test to every cell of the matrix is simpler than
+selecting the upper triangle, but it runs 250,000 "tests": each pair is counted twice and the 500
+diagonal cells (a stock with itself, r = 1, p = 0) are counted as rejections. The rejection share
+becomes `r pct(r$wrong_attempts$share_rejected_all_cells, 2)` instead of `r pct(ct$share_rejected, 2)` and
+the mean correlation `r f(r$wrong_attempts$mean_cor_all_cells, 4)` instead of
+`r f(r$cor_summary$estimated[1], 4)`. The error is small here only because 500 is small relative to
+250,000; in the 25-stock groups below the diagonal would be 4% of the cells.
 
 ```{r}
 cs_tab <- r$cor_summary; names(cs_tab) <- c("Statistic", "Estimated (sample)", "Population (from the model)")
@@ -143,6 +155,11 @@ keeps drawing until it has 100 *different* stock sets (a duplicate is detected t
 the sorted stock numbers; this matters mainly for N = 1 and 2). For N = 500 only one portfolio exists,
 so one is used. The portfolio return is `rowMeans()` of the chosen columns and its variance is taken
 over the 60 months.
+
+**An attempt that went wrong.** The obvious `replicate(100, sample(500, 1))` gave only
+`r r$wrong_attempts$naive_distinct_portfolios` different stocks among the 100 one-stock portfolios,
+because independent draws can repeat a stock. For N = 500 the same call would return the identical
+portfolio 100 times. This is the reason for the duplicate check.
 
 ```{r, out.width="74%"}
 fig("1_3_diversification")
@@ -240,7 +257,10 @@ regression learns the stock's exposure b~i~. The cross-sectional regression hold
 The market shock does not vary, the exposures vary across the 500 stocks, and the regression learns
 the month's shock C~t~. What is the regressor in one is the estimated parameter in the other. The
 precision also comes from different places: 60 months and SD(C) ≈ 4.4 in the first case, 500 stocks
-and SD(b) ≈ 0.29 in the second.
+and SD(b) ≈ 0.29 in the second. **An attempt that went wrong** shows this directly: regressing the
+returns of a single month on the market shock, as in the time-series regressions, returns `NA` for the
+slope, because the market shock is the same number for all 500 stocks in that month and there is no
+variation to estimate from.
 
 ## 2. Sampling distributions and confidence intervals
 
@@ -286,6 +306,12 @@ t statistic approximately normal and the coverage approaches 95%. The practical 
 "95%" of a t interval is only approximate for skewed data with small samples, and it errs in the
 direction of too little coverage.
 
+**An attempt that went wrong.** Using the normal critical value 1.96 instead of the t quantile gives
+coverage of `r pct(r$wrong_attempts$normal_coverage[1])`, `r pct(r$wrong_attempts$normal_coverage[2])`
+and `r pct(r$wrong_attempts$normal_coverage[3])`, lower in every case and most for n = 10. The normal
+value ignores that the standard deviation is itself estimated; the t quantile (2.26 for n = 10) partly
+compensates, which is why the exercise asks for it.
+
 ## 3. Comparing wages in real data
 
 The complete-case data for `wage`, `female`, `educ` and `exper` keep **`r r$wage_sample$retained` of
@@ -313,6 +339,12 @@ reason to use Welch's test, which does not assume equal variances.
 dollars per hour, SE `r f(we$std_error, 3)`, t = `r f(we$t_stat)` with `r f(we$df, 1)` degrees of
 freedom, p < 0.001, **95% CI [`r f(we$ci_low)`, `r f(we$ci_high)`]**.
 
+**An attempt that went wrong.** The usual formula call `t.test(wage ~ female)` reports
++`r f(r$wrong_attempts$wrong_sign_difference)`: it orders the groups by the value of `female`
+(0 first), so it computes men − women. The test is the same but the estimate and the interval have the
+opposite sign of the requested definition, so the two wage vectors are passed explicitly in the order
+women, men.
+
 **Interpretation.** In this sample women earned on average $`r f(abs(we$difference_women_minus_men))`
 per hour less than men, about `r pct(abs(we$difference_women_minus_men) / we$mean_men, 0)` of the men's
 mean. The interval says that population differences between about `r f(abs(we$ci_high))` and
@@ -333,6 +365,11 @@ or from other differences.
 `simulate_wages()` draws one sample of 200 individuals and `estimate_educ_coefficients()` returns
 the education coefficient of the short model (`wage ~ educ`) and the long model (`wage ~ educ + ability`).
 `replicate()` repeats both steps 500 times.
+
+**An attempt that went wrong.** Putting `set.seed()` inside the simulation function, to make it
+reproducible, restarts the same random numbers in every repetition: all samples are identical and the
+SD of the repeated estimates is exactly `r r$wrong_attempts$seed_inside_sd`. The seed is therefore
+set once at the top of the script.
 
 **Education and ability** are strongly positively related: the correlation in our sample is
 `r f(ea$correlation)` (population 2/√8 = 0.71), and a regression of education on ability has slope

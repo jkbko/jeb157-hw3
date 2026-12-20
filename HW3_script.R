@@ -38,6 +38,15 @@ add_check <- function(check, value, passed) {
 
 results <- list(seed = seed)   # numbers used by the PDF report
 
+# The attempts that went wrong are kept in the script and executed. Those that
+# draw random numbers are run through this helper, which puts the random number
+# stream back afterwards, so a kept attempt cannot change any reported result.
+without_advancing_rng <- function(expr) {
+  saved_stream <- get(".Random.seed", envir = globalenv())
+  on.exit(assign(".Random.seed", saved_stream, envir = globalenv()))
+  expr
+}
+
 # =============================================================================
 # 1. Diversification, correlation, and market exposure
 # =============================================================================
@@ -181,6 +190,23 @@ cor_tests_summary <- data.frame(
 )
 save_table(cor_tests_summary, "1_2_correlation_tests_summary")
 
+# --- Attempt that went wrong (kept on purpose) ---
+# Testing every cell of the 500 x 500 matrix looks simpler than selecting the
+# upper triangle, but it counts each pair twice and includes the diagonal, where
+# a stock is "perfectly correlated" with itself (r = 1, p = 0).
+all_cells_t <- return_cor * sqrt(cor_df / (1 - return_cor^2))
+all_cells_p <- 2 * pt(-abs(all_cells_t), df = cor_df)
+wrong_share_rejected <- mean(all_cells_p < 0.05)
+wrong_mean_cor <- mean(return_cor)
+# What went wrong: 250,000 "tests" instead of 124,750, and 500 guaranteed
+# rejections, so the rejection share and the mean correlation are both too high.
+# Resolution: upper.tri() above, which keeps each distinct pair once.
+add_check("1.2 WRONG attempt: all 250,000 cells tested, share rejected / mean r too high",
+          paste(round(wrong_share_rejected, 4), "/", round(wrong_mean_cor, 4)),
+          length(all_cells_p) == n_stocks^2 && wrong_share_rejected > mean(pair_reject) &&
+            wrong_mean_cor > mean(pair_cor))
+rm(all_cells_t, all_cells_p)
+
 shown_stocks <- c(1, 2, 250, 251, 499, 500)
 cor_excerpt <- round(return_cor[shown_stocks, shown_stocks], 2)
 write.csv(cor_excerpt, "output/tables/1_2_correlation_matrix_excerpt.csv")
@@ -223,6 +249,16 @@ draw_distinct_portfolios <- function(size) {
   }
   unname(portfolios)
 }
+
+# --- Attempt that went wrong (kept on purpose) ---
+# The obvious way, 100 independent draws, does not give 100 DISTINCT portfolios.
+naive_single_stock_draws <- without_advancing_rng(replicate(n_portfolios, sample(n_stocks, 1)))
+naive_distinct_portfolios <- count_distinct(naive_single_stock_draws)
+# What went wrong: with only 500 possible one-stock portfolios some stocks are
+# drawn twice. For N = 500 the same call would return one portfolio 100 times.
+# Resolution: draw_distinct_portfolios() above rejects repeated stock sets.
+add_check("1.3 WRONG attempt: distinct portfolios among 100 naive draws for N = 1",
+          naive_distinct_portfolios, naive_distinct_portfolios < n_portfolios)
 
 portfolio_variances <- do.call(rbind, lapply(portfolio_sizes, function(size) {
   portfolios <- draw_distinct_portfolios(size)
@@ -355,6 +391,17 @@ cross_section <- do.call(rbind, lapply(seq_len(n_months), function(t) {
 rownames(cross_section) <- NULL
 save_table(cross_section, "1_4_cross_section_by_month")
 
+# --- Attempt that went wrong (kept on purpose) ---
+# Reusing the time-series regressor in a single month: within a month the market
+# shock is one number for all 500 stocks, so there is nothing to estimate from.
+month_1 <- stock_month[stock_month$month == 1, ]
+wrong_cross_section_slope <- unname(coef(lm(return ~ market_shock, data = month_1))["market_shock"])
+# What went wrong: lm() returns NA for the slope (the regressor is collinear
+# with the intercept). Resolution: the cross-section must use what varies
+# across stocks, the exposure, as done above.
+add_check("1.4 WRONG attempt: slope on the market shock within one month",
+          wrong_cross_section_slope, is.na(wrong_cross_section_slope))
+
 selected_months <- c("highest market shock" = which.max(market_shock),
                      "lowest market shock" = which.min(market_shock),
                      "market shock closest to zero" = which.min(abs(market_shock)))
@@ -443,6 +490,18 @@ interval_summary <- do.call(rbind, lapply(split(interval_sims, interval_sims$n),
 }))
 interval_summary$coverage_mc_se <- sqrt(0.95 * 0.05 / n_replications)
 save_table(interval_summary, "2_interval_summary")
+
+# --- Attempt that went wrong (kept on purpose) ---
+# Using the normal critical value 1.96 instead of the t quantile. It ignores
+# that the standard deviation is itself estimated from n observations.
+covers_with_normal <- abs(interval_sims$sample_mean - true_mean) <=
+  qnorm(0.975) * interval_sims$std_error
+normal_coverage <- tapply(covers_with_normal, interval_sims$n, mean)
+# What went wrong: the intervals are too short and coverage drops further below
+# 95%, most for n = 10. Resolution: qt(0.975, df = n - 1) in simulate_intervals().
+add_check("2 WRONG attempt: coverage with 1.96 instead of the t quantile (n = 10, 30, 100)",
+          paste(normal_coverage, collapse = ", "),
+          all(normal_coverage < interval_summary$coverage))
 results$interval_summary <- interval_summary
 
 open_png("2_sampling_distributions", width = 2200, height = 950)
@@ -501,6 +560,18 @@ welch_result <- data.frame(mean_women = mean(wage_women), mean_men = mean(wage_m
                            df = welch$parameter, p_value = welch$p.value,
                            ci_low = welch$conf.int[1], ci_high = welch$conf.int[2])
 save_table(welch_result, "3_welch_test")
+
+# --- Attempt that went wrong (kept on purpose) ---
+# The formula interface is the usual way to call the test, but it orders the
+# groups by the value of female (0 first), so it reports men minus women.
+welch_formula <- t.test(wage ~ female, data = wage_data)
+wrong_sign_difference <- unname(welch_formula$estimate[1] - welch_formula$estimate[2])
+# What went wrong: the estimate and the whole confidence interval have the
+# opposite sign of the requested "women minus men". Resolution: pass the two
+# wage vectors explicitly in the order women, men (above).
+add_check("3 WRONG attempt: t.test(wage ~ female) reports men minus women",
+          wrong_sign_difference,
+          isTRUE(all.equal(wrong_sign_difference, -welch_result$difference_women_minus_men)))
 
 open_png("3_wages_by_gender", width = 2200, height = 1000)
 par(mfrow = c(1, 2), mar = c(4.2, 4.2, 1, 1))
@@ -583,6 +654,21 @@ omitted_repeated_summary <- do.call(rbind, lapply(names(repeated_coefficients), 
              share_above_true_1.5 = mean(x > true_educ_effect), row.names = NULL)
 }))
 save_table(omitted_repeated_summary, "4_repeated_summary")
+
+# --- Attempt that went wrong (kept on purpose) ---
+# Setting the seed inside the simulation function, "to make it reproducible".
+simulate_wages_seed_inside <- function(n = 200) {
+  set.seed(seed)
+  simulate_wages(n)
+}
+seed_inside_coefficients <- without_advancing_rng(
+  replicate(5, estimate_educ_coefficients(simulate_wages_seed_inside())))
+seed_inside_sd <- sd(seed_inside_coefficients["long", ])
+# What went wrong: every repetition restarts the same random numbers, so all
+# samples are identical and the "sampling distribution" has zero spread.
+# Resolution: set the seed once at the top of the script, never inside a function.
+add_check("4 WRONG attempt: seed inside the function, SD of 5 repeated estimates",
+          seed_inside_sd, seed_inside_sd == 0)
 
 open_png("4_omitted_variable", width = 2200, height = 1000)
 par(mfrow = c(1, 2), mar = c(4.2, 4.2, 1, 1))
@@ -679,6 +765,13 @@ results$share_negative_fitted <- mean(fitted(wage_adjusted_model) < 0)
 # =============================================================================
 # Audit files
 # =============================================================================
+
+results$n_checks <- nrow(audit)
+results$wrong_attempts <- list(
+  share_rejected_all_cells = wrong_share_rejected, mean_cor_all_cells = wrong_mean_cor,
+  naive_distinct_portfolios = naive_distinct_portfolios,
+  normal_coverage = normal_coverage, wrong_sign_difference = wrong_sign_difference,
+  seed_inside_sd = seed_inside_sd)
 
 write.csv(audit, "output/audit_checks.csv", row.names = FALSE)
 writeLines(capture.output(sessionInfo()), "output/session_info.txt")
