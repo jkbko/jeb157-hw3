@@ -8,11 +8,8 @@
 
 # ---- 0. Setup ---------------------------------------------------------------
 
-required_packages <- c("wooldridge", "lmtest", "sandwich")
-missing_packages <- setdiff(required_packages, rownames(installed.packages()))
-if (length(missing_packages) > 0) {
-  install.packages(missing_packages, repos = "https://cloud.r-project.org")
-}
+# Install once if the packages are not already installed:
+# install.packages(c("wooldridge", "lmtest", "sandwich"))
 library(lmtest)
 library(sandwich)
 
@@ -121,6 +118,13 @@ add_check("1.1 return = mu + exposure * market shock + firm shock in the long ta
 add_check("1.1 implied exposure constant within each stock (max deviation from b_i)",
           max(abs(sweep(implied_exposure, 2, exposure))),
           max(abs(sweep(implied_exposure, 2, exposure))) < 1e-10)
+# The grouped checks on the long table hold by the way the table is built, so the
+# shared market shock is also verified on the return matrix itself: dividing out
+# each stock's exposure must leave the same number for all 500 stocks in a month.
+implied_market_shock <- (returns - mu - firm_shock) / rep(exposure, each = n_months)
+add_check("1.1 market shock implied by the return matrix is identical across stocks in a month (max deviation from C_t)",
+          max(abs(implied_market_shock - market_shock)),
+          max(abs(implied_market_shock - market_shock)) < 1e-10)
 add_check("1.1 WRONG attempt: implied exposure of stock 1 varies over months (range)",
           paste(round(wrong_range_stock1, 3), collapse = " to "),
           diff(wrong_range_stock1) > 0)
@@ -218,8 +222,12 @@ group_average <- function(stocks, label) {
              exposure_from = min(exposure[stocks]), exposure_to = max(exposure[stocks]),
              mean_estimated_cor = mean(return_cor[stocks, stocks][in_group]),
              mean_population_cor = mean(true_cor[stocks, stocks][in_group]),
+             # same formula with the realised variance of the 60 market shocks
+             mean_implied_cor = mean(implied_cor[stocks, stocks][in_group]),
              share_rejected = mean(abs(return_cor[stocks, stocks][in_group]) > critical_r))
 }
+implied_sd_return <- sqrt(exposure^2 * var(market_shock) + sd_firm^2)
+implied_cor <- outer(exposure, exposure) * var(market_shock) / outer(implied_sd_return, implied_sd_return)
 exposure_groups <- rbind(group_average(1:25, "25 lowest exposures"),
                          group_average((n_stocks - 24):n_stocks, "25 highest exposures"))
 save_table(exposure_groups, "1_2_low_vs_high_exposure_groups")
@@ -503,6 +511,24 @@ add_check("2 WRONG attempt: coverage with 1.96 instead of the t quantile (n = 10
           paste(normal_coverage, collapse = ", "),
           all(normal_coverage < interval_summary$coverage))
 results$interval_summary <- interval_summary
+
+# First 100 intervals per sample size: width and coverage made visible.
+open_png("2_example_intervals", width = 2200, height = 950)
+par(mfrow = c(1, 3), mar = c(4.2, 4.2, 2.5, 0.5))
+example_intervals <- interval_sims[interval_sims$replication <= 100, ]
+for (n in sample_sizes) {
+  d <- example_intervals[example_intervals$n == n, ]
+  s_n <- interval_summary[interval_summary$n == n, ]
+  plot(NA, xlim = range(example_intervals$ci_low, example_intervals$ci_high), ylim = c(1, 100),
+       main = sprintf("n = %d: coverage %.1f%%, mean width %.2f", n, 100 * s_n$coverage, s_n$mean_ci_width),
+       xlab = "95% confidence interval", ylab = "Replication (first 100)")
+  segments(d$ci_low, d$replication, d$ci_high, d$replication, lwd = 1.3,
+           col = ifelse(d$covers, "grey55", "firebrick"))
+  abline(v = true_mean, lty = 2, lwd = 1.5)
+}
+legend("topright", bty = "n", lwd = 1.3, col = c("grey55", "firebrick"),
+       legend = c("Contains 4", "Misses 4"))
+dev.off()
 
 open_png("2_sampling_distributions", width = 2200, height = 950)
 par(mfrow = c(1, 3), mar = c(4.2, 4.2, 2.5, 0.5))

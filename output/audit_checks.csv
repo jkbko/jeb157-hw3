@@ -9,6 +9,7 @@
 "1.1 firm shocks differ across stocks within a month (min distinct values)","500",TRUE
 "1.1 return = mu + exposure * market shock + firm shock in the long table","0",TRUE
 "1.1 implied exposure constant within each stock (max deviation from b_i)","4.90385509976932e-13",TRUE
+"1.1 market shock implied by the return matrix is identical across stocks in a month (max deviation from C_t)","5.32907051820075e-15",TRUE
 "1.1 WRONG attempt: implied exposure of stock 1 varies over months (range)","0.5 to 0.618",TRUE
 "1.2 number of distinct pairs","124750",TRUE
 "1.2 vectorised p-values equal cor.test() on 200 random pairs (max abs diff)","3.33066907387547e-16",TRUE

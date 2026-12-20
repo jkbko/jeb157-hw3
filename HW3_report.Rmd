@@ -52,7 +52,7 @@ the random number stream afterwards, so they do not change any reported result.
 
 Returns are stored as a 60 × 500 matrix (rows = months, columns = stocks), built as
 `mu + outer(market_shock, exposure) + firm_shock`. `outer()` creates the month-by-stock products
-C~t~·b~i~. The same data are also kept as a long table with `r f(60*500, 0)` rows (one per
+C~t~·b~i~. The same data are also kept as a long table with 30,000 rows (one per
 stock–month) holding the market shock, the exposure, the firm shock and the return.
 
 **An attempt that went wrong (kept in the script).** The natural way to write the product,
@@ -66,7 +66,10 @@ to month. The script shows it by recomputing the implied exposure (X − µ − 
 month, the market shock has exactly 1 distinct value in every month (and 60 distinct values over
 months). Grouping by stock, the exposure has exactly 1 distinct value per stock (500 distinct values,
 0.5 to 1.5). Within every month the 500 firm shocks are all different. Finally, the return column
-equals µ + b·C + e computed again from the stored columns.
+equals µ + b·C + e computed again from the stored columns. The grouped checks hold by the way the long table is
+built, so the decisive verification is done on the return matrix itself: (X − µ − e)/b~i~ gives the
+same number for all 500 stocks in a month and equals C~t~, and (X − µ − e)/C~t~ equals b~i~ in every
+month.
 
 ```{r}
 tab(ss[, c("shock", "n_draws", "true_mean", "sample_mean", "se_of_mean", "true_sd", "sample_sd")],
@@ -76,7 +79,7 @@ tab(ss[, c("shock", "n_draws", "true_mean", "sample_mean", "se_of_mean", "true_s
 **Why the sample moments differ from 0, 4 and 8.** The parameters describe the distribution we draw
 from; a finite sample is only one random realisation of it. The mean of 60 draws with SD 4 has a
 standard error of 4/√60 = `r f(ss$se_of_mean[1])`, so a sample mean of `r f(ss$sample_mean[1])` is an
-ordinary outcome (about 1.2 standard errors from 0). The sample SD of the market shocks is
+ordinary outcome (about `r f(ss$sample_mean[1] / ss$se_of_mean[1], 1)` standard errors from 0). The sample SD of the market shocks is
 `r f(ss$sample_sd[1])` instead of 4 (variance `r f(r$market_variance)` instead of 16). The firm shocks
 use 30,000 draws, so their moments (`r f(ss$sample_mean[2], 3)` and `r f(ss$sample_sd[2], 3)`) are far
 closer to the true values: the error shrinks with √n. This matters below, because everything in
@@ -129,12 +132,11 @@ above their population values (`r f(eg$mean_population_cor[1], 3)` and `r f(eg$m
 This is not a contradiction: these are estimates, and the 300 pairs in a group are not independent
 pieces of evidence, because they share the same 25 stocks and the same 60 months. In particular, the
 realised market variance was `r f(r$market_variance)` rather than 16, which raises *all* sample
-correlations together (with 19.55 the high group would be expected at about 0.41, which is what we
-see). For the same reason the overall mean estimate (`r f(r$cor_summary$estimated[1])`) is above the
+correlations together (putting the realised variance into the model formula gives about `r f(eg$mean_implied_cor[1])` and `r f(eg$mean_implied_cor[2])` for the two groups, close to what we see). For the same reason the overall mean estimate (`r f(r$cor_summary$estimated[1])`) is above the
 population mean (`r f(r$cor_summary$population[1])`).
 
 **Why estimates differ across pairs.** There are two reasons. (i) True differences: the population
-correlation rises with both exposures, from 0.06 to 0.36. (ii) Sampling error: each r is computed
+correlation rises with both exposures, from `r f(r$cor_summary$population[3])` to `r f(r$cor_summary$population[7])`. (ii) Sampling error: each r is computed
 from only 60 months. The estimates have an SD of `r f(r$cor_summary$estimated[2])`, twice the SD of
 the population values (`r f(r$cor_summary$population[2])`); the estimation error alone has an SD of
 `r f(ct$sd_of_estimation_error)`. Most of the visible dispersion, including all negative values, is
@@ -221,7 +223,7 @@ firm shock (SD 8) is large relative to the market signal. The standard error is 
 `r f(bs$sd_of_error)` and a mean of `r f(bs$mean_error, 3)`. The estimates are unbiased but noisy;
 `r pct(bs$share_ci_covering_exposure)` of the 95% intervals contain the true b~i~, as they should.
 Because of the noise, the estimated slopes are more spread out (SD `r f(bs$sd_beta_hat)`) than the
-true exposures (SD 0.29).
+true exposures (SD `r f(sd(seq(0.5, 1.5, length.out = 500)))`).
 
 **Cross-sectional regressions (one per month, 500 stocks).**
 
@@ -241,8 +243,7 @@ intercept µ = 1. The slope g~t~ says how much more a stock with one unit higher
 that month, which is the realised market shock. The intercept is the expected return of a hypothetical
 stock with zero exposure. The figure confirms it: the 60 slopes lie along the 45-degree line
 (correlation `r f(cs$cor_slope_market_shock)`), and `r pct(cs$share_ci_covering_market_shock)` of the
-confidence intervals contain C~t~. In the months with the largest and smallest shock the slope is
-close to C~t~ and zero is clearly rejected. In the month with C~t~ ≈ 0 the slope is
+confidence intervals contain C~t~. In the months with the largest and smallest shock, C~t~ lies inside the 95% interval of the slope and zero is clearly rejected. In the month with C~t~ ≈ 0 the slope is
 `r f(sel$slope[3])` with an interval that includes zero (p = `r f(sel$p_value_slope_zero[3])`), which
 is the correct conclusion because the true slope is practically zero. Overall only
 `r pct(cs$share_slopes_significant)` of the monthly slopes are significant: with a standard error of
@@ -256,8 +257,7 @@ does not change, so the only thing that varies is the market shock over the 60 m
 regression learns the stock's exposure b~i~. The cross-sectional regression holds the month fixed.
 The market shock does not vary, the exposures vary across the 500 stocks, and the regression learns
 the month's shock C~t~. What is the regressor in one is the estimated parameter in the other. The
-precision also comes from different places: 60 months and SD(C) ≈ 4.4 in the first case, 500 stocks
-and SD(b) ≈ 0.29 in the second. **An attempt that went wrong** shows this directly: regressing the
+precision also comes from different places: 60 months and SD(C) ≈ `r f(ss$sample_sd[1], 1)` in the first case, 500 stocks and SD(b) ≈ `r f(sd(seq(0.5, 1.5, length.out = 500)))` in the second. **An attempt that went wrong** shows this directly: regressing the
 returns of a single month on the market shock, as in the time-series regressions, returns `NA` for the
 slope, because the market shock is the same number for all 500 stocks in that month and there is no
 variation to estimate from.
@@ -277,6 +277,10 @@ tab(iv[, c("n", "mean_of_sample_means", "sd_of_sample_means", "theoretical_se", 
 fig("2_sampling_distributions")
 ```
 
+```{r, out.width="88%"}
+fig("2_example_intervals")
+```
+
 **Sampling distributions.** In all three cases the sample means are centred on 4, so the sample mean
 is unbiased at any n. Their spread shrinks like 1/√n: the SD of the 2,000 means
 (`r f(iv$sd_of_sample_means[1])`, `r f(iv$sd_of_sample_means[2])`, `r f(iv$sd_of_sample_means[3])`)
@@ -285,14 +289,13 @@ matches 4/√n. The shape changes too. For n = 10 the distribution is visibly ri
 close to the normal curve (skewness `r f(iv$skewness_of_sample_means[3])`), as the central limit theorem
 predicts. **Widths.** The average interval width falls from `r f(iv$mean_ci_width[1])` to
 `r f(iv$mean_ci_width[2])` and `r f(iv$mean_ci_width[3])`, a bit faster than 1/√n because the t
-critical value also falls (2.26, 2.05, 1.98). **SD of means versus estimated SE.** The average
+critical value also falls (`r f(qt(0.975, 9))`, `r f(qt(0.975, 29))`, `r f(qt(0.975, 99))`). **SD of means versus estimated SE.** The average
 estimated SE is close to the true SD of the means, but slightly below it, most clearly for n = 10
 (`r f(iv$mean_estimated_se[1])` against `r f(iv$sd_of_sample_means[1])`). The sample SD underestimates
 σ on average in small samples, and more so for skewed data in which the rare large observations are
 often missing from a sample.
 
-**Coverage.** The intervals contain 4 in `r pct(iv$coverage[1])`, `r pct(iv$coverage[2])` and
-`r pct(iv$coverage[3])` of the samples. Two things keep these numbers from being exactly 95%.
+**Coverage.** The intervals contain 4 in `r pct(iv$coverage[1], 2)`, `r pct(iv$coverage[2], 2)` and `r pct(iv$coverage[3], 2)` of the samples (second figure: the first 100 intervals for each n; they get shorter as n grows, and those that miss 4 are mostly short intervals lying below it). Two things keep these numbers from being exactly 95%.
 First, simulation noise: with 2,000 replications the proportion has a Monte Carlo standard error of
 about `r f(100 * iv$coverage_mc_se[1], 1)` percentage points, so even a perfect method would give
 roughly 94–96%. The result for n = 100 is inside this range. Second, and this is a real effect for
@@ -309,7 +312,7 @@ direction of too little coverage.
 **An attempt that went wrong.** Using the normal critical value 1.96 instead of the t quantile gives
 coverage of `r pct(r$wrong_attempts$normal_coverage[1])`, `r pct(r$wrong_attempts$normal_coverage[2])`
 and `r pct(r$wrong_attempts$normal_coverage[3])`, lower in every case and most for n = 10. The normal
-value ignores that the standard deviation is itself estimated; the t quantile (2.26 for n = 10) partly
+value ignores that the standard deviation is itself estimated; the t quantile (`r f(qt(0.975, 9))` for n = 10) partly
 compensates, which is why the exercise asks for it.
 
 ## 3. Comparing wages in real data
@@ -356,8 +359,7 @@ with more than 250 observations per group (compare Exercise 2).
 the two groups differ in other characteristics that affect wages. Even in our four variables, women
 have slightly less education (`r f(wd$mean_educ[2])` against `r f(wd$mean_educ[1])` years) and less
 potential experience (`r f(wd$mean_exper[2], 1)` against `r f(wd$mean_exper[1], 1)` years), and the
-groups may differ in occupation, industry, tenure or hours. The test tells us that the gap is real in
-the 1976 population; it does not tell us how much of it comes from discrimination, from different jobs,
+groups may differ in occupation, industry, tenure or hours. The test gives strong evidence that women's mean wage was lower than men's in the population this 1976 sample represents; it does not tell us how much of it comes from discrimination, from different jobs,
 or from other differences.
 
 ## 4. Omitted variables in a simulation
@@ -398,10 +400,7 @@ education goes with `r f(o1$estimate[4])` thousand higher wage; its interval
 **500 repetitions.** The long-model estimates are centred on the true coefficient (mean
 `r f(orep$mean[2], 3)`; `r pct(orep$share_above_true_1.5[2])` are above 1.5, as expected for an unbiased
 estimator). The short-model estimates are centred on `r f(orep$mean[1], 3)` and *every one of the 500*
-is above 1.5. The two distributions barely overlap, so the difference is systematic, not noise. The
-short model is the more *precise* one (SD `r f(orep$sd[1], 3)` against `r f(orep$sd[2], 3)`), because
-controlling for ability removes part of the variation in education. It is precisely estimating a
-different quantity.
+is above 1.5. The two distributions barely overlap, so the difference is systematic, not noise. The long-model estimates are less precise (SD `r f(orep$sd[2], 3)` against `r f(orep$sd[1], 3)`): once ability is held fixed, only the part of education that is unrelated to ability is left to identify the coefficient (variance 4 instead of 8). The short model is more precise, but it is precisely estimating a different quantity.
 
 **Why the estimates differ.** Ability raises wages directly (+3) and is positively related to
 education. When ability is left out, education also picks up the wage effect of the ability that
@@ -412,9 +411,9 @@ to education.
 
 **Is a difference in one sample a programming error?** No. In *any* sample, short slope = long slope
 + (ability coefficient) × (slope of ability on education); the script verifies this identity exactly.
-Whenever education and ability are correlated in the sample, the two estimates must differ. Two things
-should be separated: the gap between the two models (2.37 against 1.67) is the systematic
-omitted-variable effect, while the distance of the long estimate from 1.5 (1.67 in our sample) is
+Whenever education and ability are correlated in the sample and the estimated ability coefficient is not zero, the two estimates must differ. Two things
+should be separated: the gap between the two models (`r f(o1$estimate[2])` against `r f(o1$estimate[4])`) is the systematic
+omitted-variable effect, while the distance of the long estimate from 1.5 (`r f(o1$estimate[4])` in our sample) is
 ordinary sampling error that averages out over the 500 repetitions.
 
 **What each coefficient describes.** Neither regression is "computed wrongly". The short coefficient
@@ -455,7 +454,7 @@ reflected these differences. The arithmetic fits exactly: `r f(adj$estimate[3], 
 (`r f(wd$mean_educ[2] - wd$mean_educ[1])`) + `r f(adj$estimate[4], 3)` ×
 (`r f(wd$mean_exper[2] - wd$mean_exper[1])`) =
 `r f(adj$estimate[3] * (wd$mean_educ[2] - wd$mean_educ[1]) + adj$estimate[4] * (wd$mean_exper[2] - wd$mean_exper[1]))`,
-which is the change in the coefficient. Most of the gap (86%) remains among people with equal
+which is the change in the coefficient. Most of the gap (`r pct(adj$estimate[2] / wm$estimate[2], 0)`) remains among people with equal
 education and experience.
 
 **Why the adjusted coefficient is still not automatically causal.** We controlled for two variables
@@ -463,7 +462,7 @@ only. Occupation, industry, tenure, hours and many unobserved characteristics ar
 they are related to both gender and wages the coefficient is still biased, in an unknown direction.
 The controls are imperfect too: *potential* experience (age − education − 6) overstates the actual
 experience of people with career breaks, in 1976 mostly women. Finally, the model imposes a linear
-form with the same returns to education for both groups. −2.16 is an adjusted descriptive difference;
+form with the same returns to education for both groups. The coefficient `r f(adj$estimate[2])` is an adjusted descriptive difference;
 it is neither a measure of discrimination nor a proof that there is none.
 
 ```{r, out.width="62%"}
@@ -471,10 +470,8 @@ fig("5_residuals_vs_fitted")
 ```
 
 **Heteroscedasticity.** The residual plot has a clear fan shape: the residuals are tightly packed at
-low fitted wages and widely spread at high ones, with large positive outliers. The smooth line is also
-curved, and `r pct(r$share_negative_fitted)` of the fitted wages are negative, which suggests that the
-linear form in levels is not ideal (a model for log wage would be a natural next step).
-**Breusch–Pagan test** (`bptest()`): H~0~ is that the error variance is constant, that is, unrelated to
+low fitted wages and widely spread at high ones, with large positive outliers. The smooth line is also curved, which suggests that the linear form in levels is not ideal (a model for log wage would be a natural next step); a few fitted wages are even negative.
+**Breusch–Pagan test** (`bptest()`, which by default runs Koenker's studentized version): H~0~ is that the error variance is constant, that is, unrelated to
 the regressors (homoscedasticity); the alternative is that it depends on them. BP = `r f(bp$statistic, 1)`
 with `r bp$df` degrees of freedom, p < 0.001. We reject homoscedasticity, in agreement with the plot.
 The OLS coefficients are not affected by this, but the conventional standard errors, t-tests and
