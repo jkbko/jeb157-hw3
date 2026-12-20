@@ -1,6 +1,6 @@
 ---
 title: "JEB157 Data Analysis in R: Homework 3"
-author: "Group members: [fill in names]"
+author: "Group members: Timotej Dzian, Max Jurčík, Jakub Kollár"
 output:
   html_document:
     theme: null
