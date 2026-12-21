@@ -1,11 +1,3 @@
-# =============================================================================
-# JEB157 Data Analysis in R - Homework 3 (Winter 2026/2027)
-#
-# How to run: set the working directory to the folder containing this script
-# and source it in a clean R session. Everything is written to data/ and
-# output/ (tables as CSV, figures as PNG, checks in output/audit_checks.csv).
-# =============================================================================
-
 # ---- 0. Setup ---------------------------------------------------------------
 
 # Install once if the packages are not already installed:
@@ -35,9 +27,6 @@ add_check <- function(check, value, passed) {
 
 results <- list(seed = seed)   # numbers used by the PDF report
 
-# The attempts that went wrong are kept in the script and executed. Those that
-# draw random numbers are run through this helper, which puts the random number
-# stream back afterwards, so a kept attempt cannot change any reported result.
 without_advancing_rng <- function(expr) {
   saved_stream <- get(".Random.seed", envir = globalenv())
   on.exit(assign(".Random.seed", saved_stream, envir = globalenv()))
@@ -62,7 +51,7 @@ market_shock <- rnorm(n_months, mean = 0, sd = sd_market)   # C_t, one per month
 firm_shock <- matrix(rnorm(n_months * n_stocks, mean = 0, sd = sd_firm),
                      nrow = n_months, ncol = n_stocks)
 
-# --- Attempt that went wrong (kept on purpose) ---
+# --- Attempt that went wrong ---
 # Multiplying a months-by-stocks matrix of market shocks by the exposure vector
 # looks right, but R recycles `exposure` DOWN THE COLUMNS (over months), not
 # across stocks. No warning is given because 30,000 is a multiple of 500.
@@ -194,7 +183,7 @@ cor_tests_summary <- data.frame(
 )
 save_table(cor_tests_summary, "1_2_correlation_tests_summary")
 
-# --- Attempt that went wrong (kept on purpose) ---
+# --- Attempt that went wrong ---
 # Testing every cell of the 500 x 500 matrix looks simpler than selecting the
 # upper triangle, but it counts each pair twice and includes the diagonal, where
 # a stock is "perfectly correlated" with itself (r = 1, p = 0).
@@ -245,8 +234,6 @@ portfolio_sizes <- c(1, 2, 5, 10, 20, 50, 100, 250, 500)
 n_portfolios <- 100
 
 # Draw portfolios until we have 100 DISTINCT ones (or all that exist: 1 for N = 500).
-# Sampling stock sets independently can repeat a set, e.g. for N = 1 there are
-# only 500 possible portfolios, so duplicates are rejected via a text key.
 draw_distinct_portfolios <- function(size) {
   n_target <- min(n_portfolios, choose(n_stocks, size))
   portfolios <- list()
@@ -258,7 +245,7 @@ draw_distinct_portfolios <- function(size) {
   unname(portfolios)
 }
 
-# --- Attempt that went wrong (kept on purpose) ---
+# --- Attempt that went wrong ---
 # The obvious way, 100 independent draws, does not give 100 DISTINCT portfolios.
 naive_single_stock_draws <- without_advancing_rng(replicate(n_portfolios, sample(n_stocks, 1)))
 naive_distinct_portfolios <- count_distinct(naive_single_stock_draws)
@@ -399,7 +386,7 @@ cross_section <- do.call(rbind, lapply(seq_len(n_months), function(t) {
 rownames(cross_section) <- NULL
 save_table(cross_section, "1_4_cross_section_by_month")
 
-# --- Attempt that went wrong (kept on purpose) ---
+# --- Attempt that went wrong ---
 # Reusing the time-series regressor in a single month: within a month the market
 # shock is one number for all 500 stocks, so there is nothing to estimate from.
 month_1 <- stock_month[stock_month$month == 1, ]
@@ -499,7 +486,7 @@ interval_summary <- do.call(rbind, lapply(split(interval_sims, interval_sims$n),
 interval_summary$coverage_mc_se <- sqrt(0.95 * 0.05 / n_replications)
 save_table(interval_summary, "2_interval_summary")
 
-# --- Attempt that went wrong (kept on purpose) ---
+# --- Attempt that went wrong ---
 # Using the normal critical value 1.96 instead of the t quantile. It ignores
 # that the standard deviation is itself estimated from n observations.
 covers_with_normal <- abs(interval_sims$sample_mean - true_mean) <=
@@ -587,7 +574,7 @@ welch_result <- data.frame(mean_women = mean(wage_women), mean_men = mean(wage_m
                            ci_low = welch$conf.int[1], ci_high = welch$conf.int[2])
 save_table(welch_result, "3_welch_test")
 
-# --- Attempt that went wrong (kept on purpose) ---
+# --- Attempt that went wrong ---
 # The formula interface is the usual way to call the test, but it orders the
 # groups by the value of female (0 first), so it reports men minus women.
 welch_formula <- t.test(wage ~ female, data = wage_data)
@@ -681,7 +668,7 @@ omitted_repeated_summary <- do.call(rbind, lapply(names(repeated_coefficients), 
 }))
 save_table(omitted_repeated_summary, "4_repeated_summary")
 
-# --- Attempt that went wrong (kept on purpose) ---
+# --- Attempt that went wrong ---
 # Setting the seed inside the simulation function, "to make it reproducible".
 simulate_wages_seed_inside <- function(n = 200) {
   set.seed(seed)
