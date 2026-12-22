@@ -1,0 +1,980 @@
+% Options for packages loaded elsewhere
+\PassOptionsToPackage{unicode}{hyperref}
+\PassOptionsToPackage{hyphens}{url}
+\documentclass[
+]{article}
+\usepackage{xcolor}
+\usepackage[margin=1in]{geometry}
+\usepackage{amsmath,amssymb}
+\setcounter{secnumdepth}{-\maxdimen} % remove section numbering
+\usepackage{iftex}
+\ifPDFTeX
+  \usepackage[T1]{fontenc}
+  \usepackage[utf8]{inputenc}
+  \usepackage{textcomp} % provide euro and other symbols
+\else % if luatex or xetex
+  \usepackage{unicode-math} % this also loads fontspec
+  \defaultfontfeatures{Scale=MatchLowercase}
+  \defaultfontfeatures[\rmfamily]{Ligatures=TeX,Scale=1}
+\fi
+\usepackage{lmodern}
+\ifPDFTeX\else
+  % xetex/luatex font selection
+\fi
+% Use upquote if available, for straight quotes in verbatim environments
+\IfFileExists{upquote.sty}{\usepackage{upquote}}{}
+\IfFileExists{microtype.sty}{% use microtype if available
+  \usepackage[]{microtype}
+  \UseMicrotypeSet[protrusion]{basicmath} % disable protrusion for tt fonts
+}{}
+\makeatletter
+\@ifundefined{KOMAClassName}{% if non-KOMA class
+  \IfFileExists{parskip.sty}{%
+    \usepackage{parskip}
+  }{% else
+    \setlength{\parindent}{0pt}
+    \setlength{\parskip}{6pt plus 2pt minus 1pt}}
+}{% if KOMA class
+  \KOMAoptions{parskip=half}}
+\makeatother
+\usepackage{longtable,booktabs,array}
+\newcounter{none} % for unnumbered tables
+\usepackage{calc} % for calculating minipage widths
+% Correct order of tables after \paragraph or \subparagraph
+\usepackage{etoolbox}
+\makeatletter
+\patchcmd\longtable{\par}{\if@noskipsec\mbox{}\fi\par}{}{}
+\makeatother
+% Allow footnotes in longtable head/foot
+\IfFileExists{footnotehyper.sty}{\usepackage{footnotehyper}}{\usepackage{footnote}}
+\makesavenoteenv{longtable}
+\usepackage{graphicx}
+\makeatletter
+\newsavebox\pandoc@box
+\newcommand*\pandocbounded[1]{% scales image to fit in text height/width
+  \sbox\pandoc@box{#1}%
+  \Gscale@div\@tempa{\textheight}{\dimexpr\ht\pandoc@box+\dp\pandoc@box\relax}%
+  \Gscale@div\@tempb{\linewidth}{\wd\pandoc@box}%
+  \ifdim\@tempb\p@<\@tempa\p@\let\@tempa\@tempb\fi% select the smaller of both
+  \ifdim\@tempa\p@<\p@\scalebox{\@tempa}{\usebox\pandoc@box}%
+  \else\usebox{\pandoc@box}%
+  \fi%
+}
+% Set default figure placement to htbp
+\def\fps@figure{htbp}
+\makeatother
+\setlength{\emergencystretch}{3em} % prevent overfull lines
+\providecommand{\tightlist}{%
+  \setlength{\itemsep}{0pt}\setlength{\parskip}{0pt}}
+\usepackage{bookmark}
+\IfFileExists{xurl.sty}{\usepackage{xurl}}{} % add URL line breaks if available
+\urlstyle{same}
+% fallback for those not using the hyperref driver hyperxmp:
+\makeatletter
+\@ifundefined{xmpquote}{\newcommand{\xmpquote}[1]{#1}}{}
+\makeatother
+\hypersetup{
+  pdftitle={JEB157 Data Analysis in R: Homework 3},
+  pdfauthor={Group members: Timotej Dzian, Max Jurčík, Jakub Kollár},
+  hidelinks,
+  pdfcreator={LaTeX via pandoc}}
+
+\title{JEB157 Data Analysis in R: Homework 3}
+\author{Group members: Timotej Dzian, Max Jurčík, Jakub Kollár}
+\date{}
+
+\begin{document}
+\maketitle
+
+\textbf{How the work is organised.} One script, \texttt{HW3\_script.R},
+produces everything: run it in a clean session with the working
+directory set to its folder. It uses base R plus \texttt{wooldridge},
+\texttt{lmtest} and \texttt{sandwich}. A single seed,
+\textbf{\texttt{set.seed(157)}}, is set once at the top. Tables go to
+\texttt{output/tables/}, figures to \texttt{output/figures/}, and the
+raw \texttt{wage1} data to \texttt{data/wage1\_raw.csv}.
+\textbf{Validity:} every check described below is recorded by a helper
+\texttt{add\_check()} into \texttt{output/audit\_checks.csv} (18
+checks); the script stops with an error if any of them fails.
+\textbf{Attempts that went wrong} are kept in the script under the
+comment \texttt{Attempt\ that\ went\ wrong} (four in total, described in
+the relevant sections below). They are executed, and their wrong result
+is written to the audit file. Those that draw random numbers are run
+through a helper that restores the random number stream afterwards, so
+they do not change any reported result.
+
+\subsection{1. Diversification, correlation, and market
+exposure}\label{diversification-correlation-and-market-exposure}
+
+\subsubsection{1.1 Simulating the data}\label{simulating-the-data}
+
+Returns are stored as a 60 × 500 matrix (rows = months, columns =
+stocks), built as
+\texttt{mu\ +\ outer(market\_shock,\ exposure)\ +\ firm\_shock}.
+\texttt{outer()} creates the month-by-stock products
+C\textsubscript{t}·b\textsubscript{i}. The same data are also kept as a
+long table with 30,000 rows (one per stock--month) holding the market
+shock, the exposure, the firm shock and the return.
+
+\textbf{An attempt that went wrong (kept in the script).} The natural
+way to write the product,
+\texttt{matrix(market\_shock,\ 60,\ 500)\ *\ exposure}, is wrong. It
+runs without any warning, but R recycles the 500 exposures \emph{down
+the columns} (over months) instead of across stocks, so the ``exposure''
+of stock 1 moved between 0.50 and 0.62 from month to month. The script
+shows it by recomputing the implied exposure (X − µ − e)/C for each
+cell; with \texttt{outer()} it equals b\textsubscript{i} in every month.
+
+\textbf{Checks.} The return matrix is 60 × 500 and the long table has
+30,000 rows. The shared market shock is verified on the return matrix
+itself: removing µ and the firm shock and dividing by the stock's
+exposure, (X − µ − e)/b\textsubscript{i}, gives the same number for all
+500 stocks in a month, and that number is C\textsubscript{t}. In the
+other direction, (X − µ − e)/C\textsubscript{t} equals
+b\textsubscript{i} in every month, so each stock keeps one exposure over
+time while the 500 exposures differ across stocks (0.5 to 1.5). The firm
+shocks are 30,000 separate draws, one per cell, so they differ across
+stocks and months. Finally, the return column of the long table equals µ
++ b·C + e recomputed from its own columns, which confirms that the long
+table lines up with the matrix.
+
+{\def\LTcaptype{none} % do not increment counter
+\begin{longtable}[]{@{}
+  >{\raggedright\arraybackslash}p{(\linewidth - 12\tabcolsep) * \real{0.2297}}
+  >{\raggedleft\arraybackslash}p{(\linewidth - 12\tabcolsep) * \real{0.0811}}
+  >{\raggedleft\arraybackslash}p{(\linewidth - 12\tabcolsep) * \real{0.1351}}
+  >{\raggedleft\arraybackslash}p{(\linewidth - 12\tabcolsep) * \real{0.1622}}
+  >{\raggedleft\arraybackslash}p{(\linewidth - 12\tabcolsep) * \real{0.1486}}
+  >{\raggedleft\arraybackslash}p{(\linewidth - 12\tabcolsep) * \real{0.1081}}
+  >{\raggedleft\arraybackslash}p{(\linewidth - 12\tabcolsep) * \real{0.1351}}@{}}
+\toprule\noalign{}
+\begin{minipage}[b]{\linewidth}\raggedright
+Shock
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedleft
+Draws
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedleft
+True mean
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedleft
+Sample mean
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedleft
+SE of mean
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedleft
+True SD
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedleft
+Sample SD
+\end{minipage} \\
+\midrule\noalign{}
+\endhead
+\bottomrule\noalign{}
+\endlastfoot
+market shock C\_t & 60 & 0 & 0.642 & 0.516 & 4 & 4.422 \\
+firm shock e\_it & 30000 & 0 & -0.010 & 0.046 & 8 & 8.005 \\
+\end{longtable}
+}
+
+\textbf{Why the sample moments differ from 0, 4 and 8.} The parameters
+describe the distribution we draw from; a finite sample is only one
+random realisation of it. The mean of 60 draws with SD 4 has a standard
+error of 4/√60 = 0.52, so a sample mean of 0.64 is an ordinary outcome
+(about 1.2 standard errors from 0). The sample SD of the market shocks
+is 4.42 instead of 4 (variance 19.55 instead of 16). The firm shocks use
+30,000 draws, so their moments (-0.010 and 8.005) are far closer to the
+true values: the error shrinks with √n.~This matters below, because
+everything in this exercise is driven by the \emph{realised} 60 market
+shocks, which happened to be somewhat more volatile than their
+population.
+
+\subsubsection{1.2 Correlation between stock
+returns}\label{correlation-between-stock-returns}
+
+\texttt{cor(returns)} gives the 500 × 500 matrix; \texttt{upper.tri()}
+selects each of the 124,750 distinct pairs once and drops the diagonal.
+Instead of 124,750 calls to \texttt{cor.test()} we use its formula on
+the whole vector: t = r·√((n−2)/(1−r²)) with n − 2 = 58 degrees of
+freedom. The p-values agree with \texttt{cor.test()} on 200 random pairs
+up to rounding error. With n = 60, a pair is significant at 5\% when
+\textbar r\textbar{} \textgreater{} 0.254.
+
+{\def\LTcaptype{none} % do not increment counter
+\begin{longtable}[]{@{}lrr@{}}
+\toprule\noalign{}
+Statistic & Estimated (sample) & Population (from the model) \\
+\midrule\noalign{}
+\endhead
+\bottomrule\noalign{}
+\endlastfoot
+mean & 0.221 & 0.192 \\
+sd & 0.139 & 0.065 \\
+min & -0.381 & 0.059 \\
+q25 & 0.127 & 0.142 \\
+median & 0.224 & 0.185 \\
+q75 & 0.319 & 0.240 \\
+max & 0.753 & 0.360 \\
+\end{longtable}
+}
+
+The population column uses the correlation implied by the model,
+ρ\textsubscript{ij} = 16·b\textsubscript{i}·b\textsubscript{j} /
+√((16·b\textsubscript{i}² + 64)(16·b\textsubscript{j}² + 64)).
+\textbf{41.6\% of the tests reject} zero correlation (almost all with a
+positive estimate; only 0.04\% are significantly negative), and 6.1\% of
+the estimates are negative. A part of the matrix (stocks 1--2 have the
+lowest, 250--251 middle, 499--500 the highest exposures):
+
+{\def\LTcaptype{none} % do not increment counter
+\begin{longtable}[]{@{}
+  >{\raggedright\arraybackslash}p{(\linewidth - 12\tabcolsep) * \real{0.1515}}
+  >{\raggedleft\arraybackslash}p{(\linewidth - 12\tabcolsep) * \real{0.1212}}
+  >{\raggedleft\arraybackslash}p{(\linewidth - 12\tabcolsep) * \real{0.1212}}
+  >{\raggedleft\arraybackslash}p{(\linewidth - 12\tabcolsep) * \real{0.1515}}
+  >{\raggedleft\arraybackslash}p{(\linewidth - 12\tabcolsep) * \real{0.1515}}
+  >{\raggedleft\arraybackslash}p{(\linewidth - 12\tabcolsep) * \real{0.1515}}
+  >{\raggedleft\arraybackslash}p{(\linewidth - 12\tabcolsep) * \real{0.1515}}@{}}
+\toprule\noalign{}
+\begin{minipage}[b]{\linewidth}\raggedright
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedleft
+stock\_1
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedleft
+stock\_2
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedleft
+stock\_250
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedleft
+stock\_251
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedleft
+stock\_499
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedleft
+stock\_500
+\end{minipage} \\
+\midrule\noalign{}
+\endhead
+\bottomrule\noalign{}
+\endlastfoot
+stock\_1 & 1.00 & -0.01 & 0.12 & -0.10 & 0.01 & 0.26 \\
+stock\_2 & -0.01 & 1.00 & 0.18 & 0.06 & 0.15 & 0.12 \\
+stock\_250 & 0.12 & 0.18 & 1.00 & 0.22 & 0.50 & 0.28 \\
+stock\_251 & -0.10 & 0.06 & 0.22 & 1.00 & 0.29 & 0.24 \\
+stock\_499 & 0.01 & 0.15 & 0.50 & 0.29 & 1.00 & 0.48 \\
+stock\_500 & 0.26 & 0.12 & 0.28 & 0.24 & 0.48 & 1.00 \\
+\end{longtable}
+}
+
+{\def\LTcaptype{none} % do not increment counter
+\begin{longtable}[]{@{}
+  >{\raggedright\arraybackslash}p{(\linewidth - 12\tabcolsep) * \real{0.2333}}
+  >{\raggedleft\arraybackslash}p{(\linewidth - 12\tabcolsep) * \real{0.0778}}
+  >{\raggedleft\arraybackslash}p{(\linewidth - 12\tabcolsep) * \real{0.0667}}
+  >{\raggedleft\arraybackslash}p{(\linewidth - 12\tabcolsep) * \real{0.0667}}
+  >{\raggedleft\arraybackslash}p{(\linewidth - 12\tabcolsep) * \real{0.1889}}
+  >{\raggedleft\arraybackslash}p{(\linewidth - 12\tabcolsep) * \real{0.2000}}
+  >{\raggedleft\arraybackslash}p{(\linewidth - 12\tabcolsep) * \real{0.1667}}@{}}
+\toprule\noalign{}
+\begin{minipage}[b]{\linewidth}\raggedright
+Group
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedleft
+b from
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedleft
+b to
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedleft
+Pairs
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedleft
+Mean estimated r
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedleft
+Mean population ρ
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedleft
+Share rejected
+\end{minipage} \\
+\midrule\noalign{}
+\endhead
+\bottomrule\noalign{}
+\endlastfoot
+25 lowest exposures & 0.500 & 0.548 & 300 & 0.091 & 0.064 & 0.080 \\
+25 highest exposures & 1.452 & 1.500 & 300 & 0.406 & 0.353 & 0.937 \\
+\end{longtable}
+}
+
+\textbf{Low versus high exposure.} The average correlation is 0.09 among
+the 25 lowest-exposure stocks and 0.41 among the 25 highest. Two stocks
+are correlated only through the common shock. For a stock with b = 0.5
+the market part is 0.25·16 = 4 of a total variance of 68 (6\%), so it is
+almost pure firm noise; with b = 1.5 it is 36 of 100 (36\%). Stocks that
+load more on the common shock move together more. Both sample averages
+are above their population values (0.064 and 0.353). This is not a
+contradiction: these are estimates, and the 300 pairs in a group are not
+independent pieces of evidence, because they share the same 25 stocks
+and the same 60 months. In particular, the realised market variance was
+19.55 rather than 16, which raises \emph{all} sample correlations
+together (putting the realised variance into the model formula gives
+about 0.08 and 0.40 for the two groups, close to what we see). For the
+same reason the overall mean estimate (0.22) is above the population
+mean (0.19).
+
+\textbf{Why estimates differ across pairs.} There are two reasons. (i)
+True differences: the population correlation rises with both exposures,
+from 0.06 to 0.36. (ii) Sampling error: each r is computed from only 60
+months. The estimates have an SD of 0.14, twice the SD of the population
+values (0.07); the estimation error alone has an SD of 0.12. Most of the
+visible dispersion, including all negative values, is therefore noise.
+
+\textbf{Does an insignificant result show that a pair is uncorrelated?
+No.} In this simulation \emph{every} pair has a positive population
+correlation, so the null hypothesis is false for all 124,750 tests, and
+still 58.4\% of them do not reject it. These are type II errors: with 60
+observations the test has low power against correlations of 0.1--0.3
+(only 8\% rejections in the low group against 94\% in the high group).
+Not rejecting means the data are compatible with zero, but also with
+many non-zero values; for example r = 0.15 with n = 60 has a 95\%
+interval of roughly −0.11 to 0.39.
+
+\subsubsection{1.3 Diversification}\label{diversification}
+
+For each size N the function \texttt{draw\_distinct\_portfolios()}
+samples N stocks without replacement and keeps drawing until it has 100
+\emph{different} stock sets (a duplicate is detected through a text key
+of the sorted stock numbers; this matters mainly for N = 1 and 2). For N
+= 500 only one portfolio exists, so one is used. The portfolio return is
+\texttt{rowMeans()} of the chosen columns and its variance is taken over
+the 60 months.
+
+\textbf{An attempt that went wrong.} The obvious
+\texttt{replicate(100,\ sample(500,\ 1))} gave only 89 different stocks
+among the 100 one-stock portfolios, because independent draws can repeat
+a stock. For N = 500 the same call would return the identical portfolio
+100 times. This is the reason for the duplicate check.
+
+\begin{center}\includegraphics[width=0.74\linewidth]{output/figures/1_3_diversification} \end{center}
+
+{\def\LTcaptype{none} % do not increment counter
+\begin{longtable}[]{@{}
+  >{\raggedleft\arraybackslash}p{(\linewidth - 12\tabcolsep) * \real{0.0500}}
+  >{\raggedleft\arraybackslash}p{(\linewidth - 12\tabcolsep) * \real{0.1375}}
+  >{\raggedleft\arraybackslash}p{(\linewidth - 12\tabcolsep) * \real{0.1750}}
+  >{\raggedleft\arraybackslash}p{(\linewidth - 12\tabcolsep) * \real{0.2625}}
+  >{\raggedleft\arraybackslash}p{(\linewidth - 12\tabcolsep) * \real{0.0750}}
+  >{\raggedleft\arraybackslash}p{(\linewidth - 12\tabcolsep) * \real{0.0875}}
+  >{\raggedleft\arraybackslash}p{(\linewidth - 12\tabcolsep) * \real{0.2125}}@{}}
+\toprule\noalign{}
+\begin{minipage}[b]{\linewidth}\raggedleft
+N
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedleft
+Portfolios
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedleft
+Mean variance
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedleft
+SD across portfolios
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedleft
+Min
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedleft
+Max
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedleft
+b̄²·Var(C) + 64/N
+\end{minipage} \\
+\midrule\noalign{}
+\endhead
+\bottomrule\noalign{}
+\endlastfoot
+1 & 100 & 86.98 & 18.87 & 50.78 & 133.54 & 86.05 \\
+2 & 100 & 51.41 & 10.95 & 31.35 & 85.91 & 51.89 \\
+5 & 100 & 32.17 & 5.94 & 19.17 & 46.22 & 32.75 \\
+10 & 100 & 26.17 & 4.39 & 17.03 & 37.76 & 26.15 \\
+20 & 100 & 22.31 & 3.24 & 15.95 & 32.08 & 22.64 \\
+50 & 100 & 20.30 & 1.93 & 14.27 & 25.08 & 20.66 \\
+100 & 100 & 20.16 & 1.36 & 16.81 & 23.71 & 20.30 \\
+250 & 100 & 19.50 & 0.64 & 18.03 & 21.16 & 19.80 \\
+500 & 1 & 19.35 & NA & 19.35 & 19.35 & 19.68 \\
+\end{longtable}
+}
+
+\textbf{What happens as N grows.} The average variance falls from 87.0
+for single stocks to 26.2 for 10 stocks and 19.4 for all 500. The fall
+is fast at first and then flattens. The reason is that a portfolio
+return is µ + b̄·C\textsubscript{t} + ē\textsubscript{t}, where b̄ and
+ē\textsubscript{t} are the averages of the exposures and firm shocks of
+its members. The firm shocks are independent, so the variance of their
+average is 64/N, while the market part b̄²·Var(C) does not depend on N.
+The last column of the table shows that this formula, with the realised
+Var(C) = 19.55, matches the simulated averages closely.
+
+\textbf{Why portfolios of equal size differ.} (i) They contain different
+stocks and therefore different realised firm shocks; in 60 months these
+do not average out exactly. (ii) They have different average exposures:
+a single stock can have b from 0.5 to 1.5, so its market part alone
+ranges from 0.25 to 2.25 times Var(C). (iii) Each number is a sample
+variance from 60 months. All three effects shrink as N grows (the SD
+across portfolios falls from 18.9 to 0.64), because larger portfolios
+overlap more and their b̄ is close to 1.
+
+\textbf{Which risk disappears.} Diversification removes the
+firm-specific (idiosyncratic) part, 64/N. It cannot remove the part
+coming from the common shock, because all stocks receive the same
+C\textsubscript{t} with positive exposure; averaging over stocks does
+not average over months. The curve therefore converges to the dashed
+line, not to zero: it is systematic risk. Already 20--50 stocks remove
+nearly all diversifiable risk.
+
+\textbf{Why the 500-stock portfolio (19.35) is not exactly Var(C)
+(19.55).} The exact decomposition in our sample is 19.35 = 19.55
+(b̄²·Var(C), with b̄ = 1) + 0.12 (variance of the average firm shock,
+expected 64/500 = 0.13) + (-0.32) (twice the sample covariance between
+C\textsubscript{t} and the average firm shock). Some firm noise is still
+left with 500 stocks, and although C and e are independent in the
+population, their sample covariance over 60 months is not exactly zero
+(correlation -0.10); here it happened to be negative, which put the
+portfolio slightly \emph{below} the line. Also, b̄ equals 1 only because
+all 500 stocks are included.
+
+\subsubsection{1.4 Market exposure over time and across
+stocks}\label{market-exposure-over-time-and-across-stocks}
+
+\textbf{Time-series regressions (one per stock, 60 months).}
+\texttt{lm(returns\ \textasciitilde{}\ market\_shock)} with the return
+matrix on the left fits all 500 regressions at once; we checked one
+stock against a separate \texttt{lm()}.
+
+\begin{center}\includegraphics[width=0.66\linewidth]{output/figures/1_4_time_series_betas} \end{center}
+
+The slopes have mean 0.99 and SD 0.36 (range 0.04 to 2.13); their
+correlation with the true exposures is 0.78. A line fitted through the
+points has intercept 0.01 and slope 0.98, so the cloud is centred on the
+45-degree line. \textbf{Interpretation:} β\textsubscript{i} says by how
+many percentage points the return of stock i changes, on average, in a
+month in which the market shock is one percentage point higher; it
+estimates b\textsubscript{i}. The intercept estimates µ (the mean of the
+500 intercepts is 1.00). \textbf{Why the estimated slope is not exactly
+b\textsubscript{i}:} each slope is estimated from 60 months in which the
+firm shock (SD 8) is large relative to the market signal. The standard
+error is about 8/(SD(C)·√59) = 0.23, and the actual errors (estimate −
+b\textsubscript{i}) have an SD of 0.23 and a mean of -0.008. The
+estimates are unbiased but noisy; 94.8\% of the 95\% intervals contain
+the true b\textsubscript{i}, as they should. Because of the noise, the
+estimated slopes are more spread out (SD 0.36) than the true exposures
+(SD 0.29).
+
+\textbf{Cross-sectional regressions (one per month, 500 stocks).}
+
+\begin{center}\includegraphics[width=0.66\linewidth]{output/figures/1_4_cross_section_slopes} \end{center}
+
+{\def\LTcaptype{none} % do not increment counter
+\begin{longtable}[]{@{}
+  >{\raggedright\arraybackslash}p{(\linewidth - 14\tabcolsep) * \real{0.3152}}
+  >{\raggedleft\arraybackslash}p{(\linewidth - 14\tabcolsep) * \real{0.0652}}
+  >{\raggedleft\arraybackslash}p{(\linewidth - 14\tabcolsep) * \real{0.0652}}
+  >{\raggedleft\arraybackslash}p{(\linewidth - 14\tabcolsep) * \real{0.1087}}
+  >{\raggedleft\arraybackslash}p{(\linewidth - 14\tabcolsep) * \real{0.0870}}
+  >{\raggedleft\arraybackslash}p{(\linewidth - 14\tabcolsep) * \real{0.1196}}
+  >{\raggedleft\arraybackslash}p{(\linewidth - 14\tabcolsep) * \real{0.1304}}
+  >{\raggedright\arraybackslash}p{(\linewidth - 14\tabcolsep) * \real{0.1087}}@{}}
+\toprule\noalign{}
+\begin{minipage}[b]{\linewidth}\raggedright
+Month with
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedleft
+Month
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedleft
+C
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedleft
+Intercept
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedleft
+Slope g
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedleft
+95\% CI low
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedleft
+95\% CI high
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedright
+p (g = 0)
+\end{minipage} \\
+\midrule\noalign{}
+\endhead
+\bottomrule\noalign{}
+\endlastfoot
+highest market shock & 12 & 13.39 & 0.23 & 13.97 & 11.62 & 16.31 &
+3.6e-28 \\
+lowest market shock & 46 & -9.15 & -0.67 & -7.44 & -9.96 & -4.92 &
+1.2e-08 \\
+market shock closest to zero & 18 & 0.00 & 1.74 & -0.89 & -3.32 & 1.53 &
+0.47 \\
+\end{longtable}
+}
+
+\textbf{Interpretation.} In a fixed month, X\textsubscript{i,t} = µ +
+C\textsubscript{t}·b\textsubscript{i} + e\textsubscript{i,t}, and
+C\textsubscript{t} is the same number for all stocks. Regressing returns
+on exposures across stocks therefore has true slope C\textsubscript{t}
+and true intercept µ = 1. The slope g\textsubscript{t} says how much
+more a stock with one unit higher exposure earned in that month, which
+is the realised market shock. The intercept is the expected return of a
+hypothetical stock with zero exposure. The figure confirms it: the 60
+slopes lie along the 45-degree line (correlation 0.97), and 96.7\% of
+the confidence intervals contain C\textsubscript{t}. In the months with
+the largest and smallest shock, C\textsubscript{t} lies inside the 95\%
+interval of the slope and zero is clearly rejected. In the month with
+C\textsubscript{t} ≈ 0 the slope is -0.89 with an interval that includes
+zero (p = 0.47), which is the correct conclusion because the true slope
+is practically zero. Overall only 61.7\% of the monthly slopes are
+significant: with a standard error of about 1.24, months with a small
+shock cannot be distinguished from zero. The intercepts are imprecise
+(SE about 1.29) because b = 0 lies outside the observed range 0.5--1.5,
+so the intercept is an extrapolation; their average over months is 0.80,
+consistent with 1.
+
+\textbf{Different sources of variation.} The time-series regression
+holds the stock fixed. Its exposure does not change, so the only thing
+that varies is the market shock over the 60 months, and the regression
+learns the stock's exposure b\textsubscript{i}. The cross-sectional
+regression holds the month fixed. The market shock does not vary, the
+exposures vary across the 500 stocks, and the regression learns the
+month's shock C\textsubscript{t}. What is the regressor in one is the
+estimated parameter in the other. The precision also comes from
+different places: 60 months and SD(C) ≈ 4.4 in the first case, 500
+stocks and SD(b) ≈ 0.29 in the second.
+
+\subsection{2. Sampling distributions and confidence
+intervals}\label{sampling-distributions-and-confidence-intervals}
+
+\texttt{simulate\_intervals(n)} draws a 2,000 × n matrix with
+\texttt{rexp(rate\ =\ 1/4)}, so each row is one sample. The mean, the
+standard error s/√n and the interval mean ±
+t\textsubscript{0.975,~n−1}·SE are computed by row. The manual interval
+was checked against \texttt{t.test()}.
+
+{\def\LTcaptype{none} % do not increment counter
+\begin{longtable}[]{@{}
+  >{\raggedleft\arraybackslash}p{(\linewidth - 16\tabcolsep) * \real{0.0426}}
+  >{\raggedleft\arraybackslash}p{(\linewidth - 16\tabcolsep) * \real{0.1489}}
+  >{\raggedleft\arraybackslash}p{(\linewidth - 16\tabcolsep) * \real{0.1277}}
+  >{\raggedleft\arraybackslash}p{(\linewidth - 16\tabcolsep) * \real{0.0638}}
+  >{\raggedleft\arraybackslash}p{(\linewidth - 16\tabcolsep) * \real{0.1383}}
+  >{\raggedleft\arraybackslash}p{(\linewidth - 16\tabcolsep) * \real{0.1489}}
+  >{\raggedleft\arraybackslash}p{(\linewidth - 16\tabcolsep) * \real{0.0957}}
+  >{\raggedleft\arraybackslash}p{(\linewidth - 16\tabcolsep) * \real{0.1170}}
+  >{\raggedleft\arraybackslash}p{(\linewidth - 16\tabcolsep) * \real{0.1170}}@{}}
+\toprule\noalign{}
+\begin{minipage}[b]{\linewidth}\raggedleft
+n
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedleft
+Mean of means
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedleft
+SD of means
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedleft
+4/√n
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedleft
+Mean est. SE
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedleft
+Mean CI width
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedleft
+Coverage
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedleft
+CI below 4
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedleft
+CI above 4
+\end{minipage} \\
+\midrule\noalign{}
+\endhead
+\bottomrule\noalign{}
+\endlastfoot
+10 & 3.999 & 1.258 & 1.265 & 1.163 & 5.260 & 0.900 & 0.095 & 0.004 \\
+30 & 4.004 & 0.724 & 0.730 & 0.708 & 2.896 & 0.925 & 0.067 & 0.008 \\
+100 & 4.000 & 0.400 & 0.400 & 0.396 & 1.571 & 0.946 & 0.044 & 0.011 \\
+\end{longtable}
+}
+
+\begin{center}\includegraphics[width=0.88\linewidth]{output/figures/2_sampling_distributions} \end{center}
+
+\begin{center}\includegraphics[width=0.88\linewidth]{output/figures/2_example_intervals} \end{center}
+
+\textbf{Sampling distributions.} In all three cases the sample means are
+centred on 4, so the sample mean is unbiased at any n.~Their spread
+shrinks like 1/√n: the SD of the 2,000 means (1.26, 0.72, 0.40) matches
+4/√n.~The shape changes too. For n = 10 the distribution is visibly
+right-skewed (skewness 0.57), inherited from the exponential
+distribution; for n = 100 it is close to the normal curve (skewness
+0.21), as the central limit theorem predicts. \textbf{Widths.} The
+average interval width falls from 5.26 to 2.90 and 1.57, a bit faster
+than 1/√n because the t critical value also falls (2.26, 2.05, 1.98).
+\textbf{SD of means versus estimated SE.} The average estimated SE is
+close to the true SD of the means, but slightly below it, most clearly
+for n = 10 (1.16 against 1.26). The sample SD underestimates σ on
+average in small samples, and more so for skewed data in which the rare
+large observations are often missing from a sample.
+
+\textbf{Coverage.} The intervals contain 4 in 90.05\%, 92.50\% and
+94.55\% of the samples (second figure: the first 100 intervals for each
+n; they get shorter as n grows, and those that miss 4 are mostly short
+intervals lying below it). Two things keep these numbers from being
+exactly 95\%. First, simulation noise: with 2,000 replications the
+proportion has a Monte Carlo standard error of about 0.5 percentage
+points, so even a perfect method would give roughly 94--96\%. The result
+for n = 100 is inside this range. Second, and this is a real effect for
+n = 10 and n = 30 (they are about 10 and 5 Monte Carlo SEs below 95\%):
+the t interval is exact only for normal data. For a right-skewed
+distribution the sample mean and the sample SD are positively related. A
+sample without large observations has a low mean \emph{and} a small SD,
+so its interval is both too low and too short. This is why almost all
+failures are intervals lying entirely below 4 (9.5\% below against 0.4\%
+above for n = 10, when 2.5\% on each side is intended). As n grows, the
+central limit theorem makes the t statistic approximately normal and the
+coverage approaches 95\%. The practical message is that the ``95\%'' of
+a t interval is only approximate for skewed data with small samples, and
+it errs in the direction of too little coverage.
+
+\subsection{3. Comparing wages in real
+data}\label{comparing-wages-in-real-data}
+
+The complete-case data for \texttt{wage}, \texttt{female}, \texttt{educ}
+and \texttt{exper} keep \textbf{526 of 526 observations} (no value is
+missing in these variables): 252 women and 274 men. The same data frame
+is used in Exercise 5. According to the documentation, \texttt{wage} is
+average hourly earnings in 1976 dollars and \texttt{exper} is potential
+experience.
+
+{\def\LTcaptype{none} % do not increment counter
+\begin{longtable}[]{@{}lrrrrrrrr@{}}
+\toprule\noalign{}
+Group & n & Mean & SD & Min & Q1 & Median & Q3 & Max \\
+\midrule\noalign{}
+\endhead
+\bottomrule\noalign{}
+\endlastfoot
+Men & 274 & 7.10 & 4.16 & 1.50 & 4.14 & 6.00 & 8.77 & 24.98 \\
+Women & 252 & 4.59 & 2.53 & 0.53 & 3.00 & 3.75 & 5.51 & 21.63 \\
+\end{longtable}
+}
+
+\begin{center}\includegraphics[width=0.84\linewidth]{output/figures/3_wages_by_gender} \end{center}
+
+Women's wages are lower across the whole distribution: mean 4.59 against
+7.10, median 3.75 against 6.00, and the women's third quartile (5.51) is
+below the men's median. Both distributions are right-skewed (mean above
+median). Men's wages are also much more dispersed (SD 4.16 against
+2.53), which is the reason to use Welch's test, which does not assume
+equal variances.
+
+\textbf{Welch test} (\texttt{t.test(wage\_women,\ wage\_men)}):
+difference women − men = \textbf{-2.51} dollars per hour, SE 0.298, t =
+-8.44 with 456.3 degrees of freedom, p \textless{} 0.001, \textbf{95\%
+CI {[}-3.10, -1.93{]}}.
+
+\textbf{An attempt that went wrong.} The usual formula call
+\texttt{t.test(wage\ \textasciitilde{}\ female)} reports +2.51: it
+orders the groups by the value of \texttt{female} (0 first), so it
+computes men − women. The test is the same but the estimate and the
+interval have the opposite sign of the requested definition, so the two
+wage vectors are passed explicitly in the order women, men.
+
+\textbf{Interpretation.} In this sample women earned on average \$2.51
+per hour less than men, about 35\% of the men's mean. The interval says
+that population differences between about 1.93 and 3.10 dollars are
+compatible with the data; zero is far outside, so a gap of this size is
+very unlikely to be a result of sampling alone. The skewness is not a
+serious problem for the test with more than 250 observations per group
+(compare Exercise 2).
+
+\textbf{Causality.} The difference alone cannot establish why the gap
+exists. The data are observational: the two groups differ in other
+characteristics that affect wages. Even in our four variables, women
+have slightly less education (12.32 against 12.79 years) and less
+potential experience (16.4 against 17.6 years), and the groups may
+differ in occupation, industry, tenure or hours. The test gives strong
+evidence that women's mean wage was lower than men's in the population
+this 1976 sample represents; it does not tell us how much of it comes
+from discrimination, from different jobs, or from other differences.
+
+\subsection{4. Omitted variables in a
+simulation}\label{omitted-variables-in-a-simulation}
+
+\texttt{simulate\_wages()} draws one sample of 200 individuals and
+\texttt{estimate\_educ\_coefficients()} returns the education
+coefficient of the short model (\texttt{wage\ \textasciitilde{}\ educ})
+and the long model (\texttt{wage\ \textasciitilde{}\ educ\ +\ ability}).
+\texttt{replicate()} repeats both steps 500 times.
+
+\textbf{An attempt that went wrong.} Putting \texttt{set.seed()} inside
+the simulation function, to make it reproducible, restarts the same
+random numbers in every repetition: all samples are identical and the SD
+of the repeated estimates is exactly 0. The seed is therefore set once
+at the top of the script.
+
+\textbf{Education and ability} are strongly positively related: the
+correlation in our sample is 0.72 (population 2/√8 = 0.71), and a
+regression of education on ability has slope 2.01 (true value 2). People
+with more ability get more education.
+
+{\def\LTcaptype{none} % do not increment counter
+\begin{longtable}[]{@{}
+  >{\raggedright\arraybackslash}p{(\linewidth - 10\tabcolsep) * \real{0.3099}}
+  >{\raggedright\arraybackslash}p{(\linewidth - 10\tabcolsep) * \real{0.1690}}
+  >{\raggedleft\arraybackslash}p{(\linewidth - 10\tabcolsep) * \real{0.1268}}
+  >{\raggedleft\arraybackslash}p{(\linewidth - 10\tabcolsep) * \real{0.0704}}
+  >{\raggedleft\arraybackslash}p{(\linewidth - 10\tabcolsep) * \real{0.1549}}
+  >{\raggedleft\arraybackslash}p{(\linewidth - 10\tabcolsep) * \real{0.1690}}@{}}
+\toprule\noalign{}
+\begin{minipage}[b]{\linewidth}\raggedright
+Model (one sample)
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedright
+Term
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedleft
+Estimate
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedleft
+SE
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedleft
+95\% CI low
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedleft
+95\% CI high
+\end{minipage} \\
+\midrule\noalign{}
+\endhead
+\bottomrule\noalign{}
+\endlastfoot
+wage \textasciitilde{} educ & (Intercept) & 0.41 & 1.57 & -2.69 &
+3.50 \\
+wage \textasciitilde{} educ & educ & 2.37 & 0.13 & 2.11 & 2.62 \\
+wage \textasciitilde{} educ + ability & (Intercept) & 8.63 & 2.06 & 4.56
+& 12.70 \\
+wage \textasciitilde{} educ + ability & educ & 1.67 & 0.17 & 1.33 &
+2.01 \\
+wage \textasciitilde{} educ + ability & ability & 2.72 & 0.48 & 1.77 &
+3.68 \\
+\end{longtable}
+}
+
+{\def\LTcaptype{none} % do not increment counter
+\begin{longtable}[]{@{}
+  >{\raggedright\arraybackslash}p{(\linewidth - 12\tabcolsep) * \real{0.2985}}
+  >{\raggedleft\arraybackslash}p{(\linewidth - 12\tabcolsep) * \real{0.0896}}
+  >{\raggedleft\arraybackslash}p{(\linewidth - 12\tabcolsep) * \real{0.0896}}
+  >{\raggedleft\arraybackslash}p{(\linewidth - 12\tabcolsep) * \real{0.0896}}
+  >{\raggedleft\arraybackslash}p{(\linewidth - 12\tabcolsep) * \real{0.1045}}
+  >{\raggedleft\arraybackslash}p{(\linewidth - 12\tabcolsep) * \real{0.0896}}
+  >{\raggedleft\arraybackslash}p{(\linewidth - 12\tabcolsep) * \real{0.2388}}@{}}
+\toprule\noalign{}
+\begin{minipage}[b]{\linewidth}\raggedright
+Model (500 samples)
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedleft
+Mean
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedleft
+SD
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedleft
+2.5\%
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedleft
+Median
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedleft
+97.5\%
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedleft
+Share above 1.5
+\end{minipage} \\
+\midrule\noalign{}
+\endhead
+\bottomrule\noalign{}
+\endlastfoot
+short & 2.243 & 0.135 & 1.966 & 2.241 & 2.518 & 1.000 \\
+long & 1.487 & 0.177 & 1.136 & 1.488 & 1.806 & 0.476 \\
+\end{longtable}
+}
+
+\begin{center}\includegraphics[width=0.88\linewidth]{output/figures/4_omitted_variable} \end{center}
+
+\textbf{Education coefficients.} \emph{Short model:} 2.37. People who
+differ by one year of education differ on average by 2.37 thousand in
+monthly wage, with nothing held fixed. \emph{Long model:} 1.67. Among
+people with the \emph{same ability}, one more year of education goes
+with 1.67 thousand higher wage; its interval {[}1.33, 2.01{]} contains
+the true 1.5, the interval of the short model {[}2.11, 2.62{]} does not.
+
+\textbf{500 repetitions.} The long-model estimates are centred on the
+true coefficient (mean 1.487; 47.6\% are above 1.5, as expected for an
+unbiased estimator). The short-model estimates are centred on 2.243 and
+\emph{every one of the 500} is above 1.5. The two distributions barely
+overlap, so the difference is systematic, not noise. The long-model
+estimates are less precise (SD 0.177 against 0.135): once ability is
+held fixed, only the part of education that is unrelated to ability is
+left to identify the coefficient (variance 4 instead of 8). The short
+model is more precise, but it is precisely estimating a different
+quantity.
+
+\textbf{Why the estimates differ.} Ability raises wages directly (+3)
+and is positively related to education. When ability is left out,
+education also picks up the wage effect of the ability that comes with
+it. The short regression converges to 1.5 + 3·Cov(S, A)/Var(S) = 1.5 +
+3·2/8 = \textbf{2.25}, which is what the simulation shows. The bias is
+the effect of the omitted variable times its association with the
+included one; it would be zero if ability did not affect wages or were
+unrelated to education.
+
+\textbf{Is a difference in one sample a programming error?} No.~In
+\emph{any} sample, short slope = long slope + (ability coefficient) ×
+(slope of ability on education); the script verifies this identity
+exactly. Whenever education and ability are correlated in the sample and
+the estimated ability coefficient is not zero, the two estimates must
+differ. Two things should be separated: the gap between the two models
+(2.37 against 1.67) is the systematic omitted-variable effect, while the
+distance of the long estimate from 1.5 (1.67 in our sample) is ordinary
+sampling error that averages out over the 500 repetitions.
+
+\textbf{What each coefficient describes.} Neither regression is
+``computed wrongly''. The short coefficient correctly describes how
+wages differ between more and less educated people in this population
+(2.25); it is the right number for prediction from education alone. It
+is the wrong number for the question ``what happens to a person's wage
+if they get one more year of education'', because that comparison holds
+ability fixed, which only the long model does (1.5).
+
+\subsection{5. Regression analysis of
+wages}\label{regression-analysis-of-wages}
+
+{\def\LTcaptype{none} % do not increment counter
+\begin{longtable}[]{@{}
+  >{\raggedright\arraybackslash}p{(\linewidth - 10\tabcolsep) * \real{0.3671}}
+  >{\raggedright\arraybackslash}p{(\linewidth - 10\tabcolsep) * \real{0.1519}}
+  >{\raggedleft\arraybackslash}p{(\linewidth - 10\tabcolsep) * \real{0.1139}}
+  >{\raggedleft\arraybackslash}p{(\linewidth - 10\tabcolsep) * \real{0.0759}}
+  >{\raggedleft\arraybackslash}p{(\linewidth - 10\tabcolsep) * \real{0.1392}}
+  >{\raggedleft\arraybackslash}p{(\linewidth - 10\tabcolsep) * \real{0.1519}}@{}}
+\toprule\noalign{}
+\begin{minipage}[b]{\linewidth}\raggedright
+Model
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedright
+Term
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedleft
+Estimate
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedleft
+SE
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedleft
+95\% CI low
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedleft
+95\% CI high
+\end{minipage} \\
+\midrule\noalign{}
+\endhead
+\bottomrule\noalign{}
+\endlastfoot
+wage \textasciitilde{} female & (Intercept) & 7.099 & 0.210 & 6.687 &
+7.512 \\
+wage \textasciitilde{} female & female & -2.512 & 0.303 & -3.108 &
+-1.916 \\
+wage \textasciitilde{} female + educ + exper & (Intercept) & -1.734 &
+0.754 & -3.215 & -0.254 \\
+wage \textasciitilde{} female + educ + exper & female & -2.156 & 0.270 &
+-2.687 & -1.624 \\
+wage \textasciitilde{} female + educ + exper & educ & 0.603 & 0.051 &
+0.502 & 0.703 \\
+wage \textasciitilde{} female + educ + exper & exper & 0.064 & 0.010 &
+0.044 & 0.085 \\
+\end{longtable}
+}
+
+\textbf{Model 1 (\texttt{wage\ \textasciitilde{}\ female}).} The
+coefficient on \texttt{female} is -2.512, \emph{identical} to the
+difference in means from Exercise 3 (checked with \texttt{all.equal()});
+the intercept (7.10) is the men's mean. With a single 0/1 regressor, OLS
+simply compares group means. Only the standard error differs: 0.303 from
+OLS, which assumes one common variance, against 0.298 from Welch. The
+heteroscedasticity-robust SE of this regression is 0.298, the same as
+Welch's.
+
+\textbf{Model 2 (adds \texttt{educ} and \texttt{exper}).} \emph{female}
+= -2.16: comparing a woman and a man with the same years of education
+and the same potential experience, the woman is predicted to earn \$2.16
+less per hour. \emph{educ} = 0.60: one more year of education goes with
+\$0.60 higher hourly wage, holding gender and experience fixed.
+(\emph{exper} = 0.064 dollars per year of potential experience. The
+intercept, -1.73, is the prediction for a man with no education and no
+experience; it is outside the data and has no meaning by itself.) R²
+rises from 0.12 to 0.31.
+
+\textbf{Comparing the two gaps.} The gap shrinks from -2.51 to -2.16, by
+about 14\%. This is the mechanism of Exercise 4 in real data: women in
+the sample have less education (by 0.47 years) and less potential
+experience (by 1.1 years), and both raise wages, so the raw gap partly
+reflected these differences. The arithmetic fits exactly: 0.603 ×
+(-0.47) + 0.064 × (-1.13) = -0.36, which is the change in the
+coefficient. Most of the gap (86\%) remains among people with equal
+education and experience.
+
+\textbf{Why the adjusted coefficient is still not automatically causal.}
+We controlled for two variables only. Occupation, industry, tenure,
+hours and many unobserved characteristics are omitted, and if they are
+related to both gender and wages the coefficient is still biased, in an
+unknown direction. The controls are imperfect too: \emph{potential}
+experience (age − education − 6) overstates the actual experience of
+people with career breaks, in 1976 mostly women. Finally, the model
+imposes a linear form with the same returns to education for both
+groups. The coefficient -2.16 is an adjusted descriptive difference; it
+is neither a measure of discrimination nor a proof that there is none.
+
+\begin{center}\includegraphics[width=0.62\linewidth]{output/figures/5_residuals_vs_fitted} \end{center}
+
+\textbf{Heteroscedasticity.} The residual plot has a clear fan shape:
+the residuals are tightly packed at low fitted wages and widely spread
+at high ones, with large positive outliers. The smooth line is also
+curved, which suggests that the linear form in levels is not ideal (a
+model for log wage would be a natural next step); a few fitted wages are
+even negative. \textbf{Breusch--Pagan test} (\texttt{bptest()}, which by
+default runs Koenker's studentized version): H\textsubscript{0} is that
+the error variance is constant, that is, unrelated to the regressors
+(homoscedasticity); the alternative is that it depends on them. BP =
+36.9 with 3 degrees of freedom, p \textless{} 0.001. We reject
+homoscedasticity, in agreement with the plot. The OLS coefficients are
+not affected by this, but the conventional standard errors, t-tests and
+confidence intervals are not reliable.
+
+{\def\LTcaptype{none} % do not increment counter
+\begin{longtable}[]{@{}
+  >{\raggedright\arraybackslash}p{(\linewidth - 8\tabcolsep) * \real{0.1600}}
+  >{\raggedleft\arraybackslash}p{(\linewidth - 8\tabcolsep) * \real{0.1200}}
+  >{\raggedleft\arraybackslash}p{(\linewidth - 8\tabcolsep) * \real{0.2133}}
+  >{\raggedleft\arraybackslash}p{(\linewidth - 8\tabcolsep) * \real{0.2133}}
+  >{\raggedleft\arraybackslash}p{(\linewidth - 8\tabcolsep) * \real{0.2933}}@{}}
+\toprule\noalign{}
+\begin{minipage}[b]{\linewidth}\raggedright
+Term
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedleft
+Estimate
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedleft
+Conventional SE
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedleft
+Robust SE (HC1)
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedleft
+Robust / conventional
+\end{minipage} \\
+\midrule\noalign{}
+\endhead
+\bottomrule\noalign{}
+\endlastfoot
+(Intercept) & -1.734 & 0.754 & 0.858 & 1.138 \\
+female & -2.156 & 0.270 & 0.259 & 0.959 \\
+educ & 0.603 & 0.051 & 0.064 & 1.256 \\
+exper & 0.064 & 0.010 & 0.010 & 0.966 \\
+\end{longtable}
+}
+
+\textbf{Robust standard errors} (\texttt{coeftest()} with
+\texttt{vcovHC(type\ =\ "HC1")}, White's estimator with a
+degrees-of-freedom correction). The coefficient estimates do not change
+at all (checked in the script): robust standard errors change only the
+estimate of the \emph{uncertainty}, not the fitted line. The SE of
+\texttt{educ} rises by 26\%, so the conventional SE overstated its
+precision; this is consistent with the plot, since the variance is
+largest at high (educated) fitted wages. The SEs of \texttt{female} and
+\texttt{exper} fall slightly (by 4\% and 3\%). No conclusion changes;
+all three coefficients remain clearly significant. \textbf{What they can
+and cannot do.} They make standard errors, tests and intervals valid in
+large samples when the error variance is not constant, without having to
+model the variance. They do not remove omitted-variable bias, do not
+repair the wrong functional form visible in the plot, do not make OLS
+efficient, and do not help if observations are dependent. The causal
+caveats above stay the same.
+
+\subsection{Appendix: submitted files}\label{appendix-submitted-files}
+
+\texttt{HW3\_script.R} (the only script) · \texttt{data/wage1\_raw.csv}
+(raw data) · \texttt{output/tables/} (processed tables; the names start
+with the exercise number, e.g.~\texttt{1\_1\_stock\_month\_returns.csv},
+\texttt{1\_2\_pairwise\_correlation\_tests.csv},
+\texttt{1\_3\_portfolio\_variances.csv},
+\texttt{2\_interval\_simulations.csv},
+\texttt{3\_wage\_complete\_cases.csv},
+\texttt{4\_repeated\_education\_coefficients.csv},
+\texttt{5\_standard\_error\_comparison.csv}) · \texttt{output/figures/}
+· audit files \texttt{output/audit\_checks.csv},
+\texttt{output/tables/3\_wage\_sample\_audit.csv} and
+\texttt{output/session\_info.txt}.
+
+\end{document}

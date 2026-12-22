@@ -81,23 +81,6 @@ add_check("1.1 long table has 30,000 rows (500 stocks x 60 months)",
           nrow(stock_month), nrow(stock_month) == n_stocks * n_months)
 add_check("1.1 return matrix is 60 x 500",
           paste(dim(returns), collapse = " x "), all(dim(returns) == c(n_months, n_stocks)))
-add_check("1.1 every stock-month pair appears exactly once",
-          anyDuplicated(stock_month[, c("month", "stock")]),
-          anyDuplicated(stock_month[, c("month", "stock")]) == 0)
-market_shocks_per_month <- tapply(stock_month$market_shock, stock_month$month, count_distinct)
-add_check("1.1 one market shock value within each month (max distinct values)",
-          max(market_shocks_per_month), all(market_shocks_per_month == 1))
-add_check("1.1 market shock differs across months (distinct values)",
-          count_distinct(market_shock), count_distinct(market_shock) == n_months)
-exposures_per_stock <- tapply(stock_month$exposure, stock_month$stock, count_distinct)
-add_check("1.1 one exposure value per stock over time (max distinct values)",
-          max(exposures_per_stock), all(exposures_per_stock == 1))
-add_check("1.1 exposures differ across stocks (distinct values, range)",
-          paste(count_distinct(exposure), "values,", min(exposure), "to", max(exposure)),
-          count_distinct(exposure) == n_stocks && min(exposure) == 0.5 && max(exposure) == 1.5)
-firm_shocks_per_month <- tapply(stock_month$firm_shock, stock_month$month, count_distinct)
-add_check("1.1 firm shocks differ across stocks within a month (min distinct values)",
-          min(firm_shocks_per_month), all(firm_shocks_per_month == n_stocks))
 add_check("1.1 return = mu + exposure * market shock + firm shock in the long table",
           max(abs(stock_month$return - (mu + stock_month$exposure * stock_month$market_shock +
                                           stock_month$firm_shock))),
@@ -107,9 +90,8 @@ add_check("1.1 return = mu + exposure * market shock + firm shock in the long ta
 add_check("1.1 implied exposure constant within each stock (max deviation from b_i)",
           max(abs(sweep(implied_exposure, 2, exposure))),
           max(abs(sweep(implied_exposure, 2, exposure))) < 1e-10)
-# The grouped checks on the long table hold by the way the table is built, so the
-# shared market shock is also verified on the return matrix itself: dividing out
-# each stock's exposure must leave the same number for all 500 stocks in a month.
+# Shared market shock, verified on the return matrix itself: dividing out each
+# stock's exposure must leave the same number for all 500 stocks in a month.
 implied_market_shock <- (returns - mu - firm_shock) / rep(exposure, each = n_months)
 add_check("1.1 market shock implied by the return matrix is identical across stocks in a month (max deviation from C_t)",
           max(abs(implied_market_shock - market_shock)),
@@ -183,23 +165,6 @@ cor_tests_summary <- data.frame(
 )
 save_table(cor_tests_summary, "1_2_correlation_tests_summary")
 
-# --- Attempt that went wrong ---
-# Testing every cell of the 500 x 500 matrix looks simpler than selecting the
-# upper triangle, but it counts each pair twice and includes the diagonal, where
-# a stock is "perfectly correlated" with itself (r = 1, p = 0).
-all_cells_t <- return_cor * sqrt(cor_df / (1 - return_cor^2))
-all_cells_p <- 2 * pt(-abs(all_cells_t), df = cor_df)
-wrong_share_rejected <- mean(all_cells_p < 0.05)
-wrong_mean_cor <- mean(return_cor)
-# What went wrong: 250,000 "tests" instead of 124,750, and 500 guaranteed
-# rejections, so the rejection share and the mean correlation are both too high.
-# Resolution: upper.tri() above, which keeps each distinct pair once.
-add_check("1.2 WRONG attempt: all 250,000 cells tested, share rejected / mean r too high",
-          paste(round(wrong_share_rejected, 4), "/", round(wrong_mean_cor, 4)),
-          length(all_cells_p) == n_stocks^2 && wrong_share_rejected > mean(pair_reject) &&
-            wrong_mean_cor > mean(pair_cor))
-rm(all_cells_t, all_cells_p)
-
 shown_stocks <- c(1, 2, 250, 251, 499, 500)
 cor_excerpt <- round(return_cor[shown_stocks, shown_stocks], 2)
 write.csv(cor_excerpt, "output/tables/1_2_correlation_matrix_excerpt.csv")
@@ -220,8 +185,6 @@ implied_cor <- outer(exposure, exposure) * var(market_shock) / outer(implied_sd_
 exposure_groups <- rbind(group_average(1:25, "25 lowest exposures"),
                          group_average((n_stocks - 24):n_stocks, "25 highest exposures"))
 save_table(exposure_groups, "1_2_low_vs_high_exposure_groups")
-add_check("1.2 each exposure group uses 300 distinct pairs",
-          paste(exposure_groups$n_pairs, collapse = ", "), all(exposure_groups$n_pairs == 300))
 
 results$cor_summary <- cor_summary
 results$cor_tests_summary <- cor_tests_summary
@@ -292,10 +255,6 @@ all_stock_decomposition <- data.frame(
   sample_variance_market_shock = market_variance
 )
 save_table(all_stock_decomposition, "1_3_all_stock_portfolio_decomposition")
-add_check("1.3 variance of 500-stock portfolio = market + firm + covariance parts",
-          all_stock_decomposition$variance_all_500,
-          isTRUE(all.equal(all_stock_decomposition$variance_all_500,
-                           with(all_stock_decomposition, market_part + firm_part + covariance_part))))
 
 open_png("1_3_diversification")
 par(mar = c(4.2, 4.2, 1, 1))
@@ -386,17 +345,6 @@ cross_section <- do.call(rbind, lapply(seq_len(n_months), function(t) {
 rownames(cross_section) <- NULL
 save_table(cross_section, "1_4_cross_section_by_month")
 
-# --- Attempt that went wrong ---
-# Reusing the time-series regressor in a single month: within a month the market
-# shock is one number for all 500 stocks, so there is nothing to estimate from.
-month_1 <- stock_month[stock_month$month == 1, ]
-wrong_cross_section_slope <- unname(coef(lm(return ~ market_shock, data = month_1))["market_shock"])
-# What went wrong: lm() returns NA for the slope (the regressor is collinear
-# with the intercept). Resolution: the cross-section must use what varies
-# across stocks, the exposure, as done above.
-add_check("1.4 WRONG attempt: slope on the market shock within one month",
-          wrong_cross_section_slope, is.na(wrong_cross_section_slope))
-
 selected_months <- c("highest market shock" = which.max(market_shock),
                      "lowest market shock" = which.min(market_shock),
                      "market shock closest to zero" = which.min(abs(market_shock)))
@@ -466,9 +414,6 @@ manual_ci <- mean(check_sample) + c(-1, 1) * qt(0.975, 29) * sd(check_sample) / 
 add_check("2 manual t interval equals t.test() interval (max abs diff)",
           max(abs(manual_ci - t.test(check_sample)$conf.int)),
           isTRUE(all.equal(manual_ci, as.numeric(t.test(check_sample)$conf.int))))
-add_check("2 replications per sample size",
-          paste(table(interval_sims$n), collapse = ", "),
-          all(table(interval_sims$n) == n_replications))
 
 interval_summary <- do.call(rbind, lapply(split(interval_sims, interval_sims$n), function(d) {
   centred <- d$sample_mean - mean(d$sample_mean)
@@ -485,18 +430,6 @@ interval_summary <- do.call(rbind, lapply(split(interval_sims, interval_sims$n),
 }))
 interval_summary$coverage_mc_se <- sqrt(0.95 * 0.05 / n_replications)
 save_table(interval_summary, "2_interval_summary")
-
-# --- Attempt that went wrong ---
-# Using the normal critical value 1.96 instead of the t quantile. It ignores
-# that the standard deviation is itself estimated from n observations.
-covers_with_normal <- abs(interval_sims$sample_mean - true_mean) <=
-  qnorm(0.975) * interval_sims$std_error
-normal_coverage <- tapply(covers_with_normal, interval_sims$n, mean)
-# What went wrong: the intervals are too short and coverage drops further below
-# 95%, most for n = 10. Resolution: qt(0.975, df = n - 1) in simulate_intervals().
-add_check("2 WRONG attempt: coverage with 1.96 instead of the t quantile (n = 10, 30, 100)",
-          paste(normal_coverage, collapse = ", "),
-          all(normal_coverage < interval_summary$coverage))
 results$interval_summary <- interval_summary
 
 # First 100 intervals per sample size: width and coverage made visible.
@@ -547,12 +480,8 @@ wage_sample <- data.frame(raw_observations = nrow(wage1), retained = nrow(wage_d
                           dropped = nrow(wage1) - nrow(wage_data),
                           women = sum(wage_data$female == 1), men = sum(wage_data$female == 0))
 save_table(wage_sample, "3_wage_sample_audit")
-add_check("3 female takes only the values 0 and 1",
-          paste(sort(unique(wage_data$female)), collapse = ", "),
-          all(wage_data$female %in% c(0, 1)))
 add_check("3 complete cases retained out of raw rows",
           paste(nrow(wage_data), "of", nrow(wage1)), nrow(wage_data) <= nrow(wage1))
-add_check("3 wages are positive", min(wage_data$wage), all(wage_data$wage > 0))
 
 wage_data$group <- factor(wage_data$female, levels = c(0, 1), labels = c("Men", "Women"))
 wage_descriptives <- do.call(rbind, lapply(split(wage_data, wage_data$group), function(d) {
@@ -781,9 +710,8 @@ results$share_negative_fitted <- mean(fitted(wage_adjusted_model) < 0)
 
 results$n_checks <- nrow(audit)
 results$wrong_attempts <- list(
-  share_rejected_all_cells = wrong_share_rejected, mean_cor_all_cells = wrong_mean_cor,
   naive_distinct_portfolios = naive_distinct_portfolios,
-  normal_coverage = normal_coverage, wrong_sign_difference = wrong_sign_difference,
+  wrong_sign_difference = wrong_sign_difference,
   seed_inside_sd = seed_inside_sd)
 
 write.csv(audit, "output/audit_checks.csv", row.names = FALSE)

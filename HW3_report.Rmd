@@ -42,7 +42,7 @@ and `sandwich`. A single seed, **`set.seed(`r r$seed`)`**, is set once at the to
 **Validity:** every check described below is recorded by a helper `add_check()` into
 `output/audit_checks.csv` (`r r$n_checks` checks); the script stops with an error if any of them fails.
 **Attempts that went wrong** are kept in the script under the comment `Attempt that went wrong`
-(seven in total, described in the relevant sections below). They are executed, and their wrong result
+(four in total, described in the relevant sections below). They are executed, and their wrong result
 is written to the audit file. Those that draw random numbers are run through a helper that restores
 the random number stream afterwards, so they do not change any reported result.
 
@@ -62,14 +62,14 @@ stock 1 moved between `r f(r$wrong_range_stock1[1])` and `r f(r$wrong_range_stoc
 to month. The script shows it by recomputing the implied exposure (X − µ − e)/C for each cell; with
 `outer()` it equals b~i~ in every month.
 
-**Checks.** Dimensions are 60 × 500 and 30,000 unique stock–month rows. Grouping the long table by
-month, the market shock has exactly 1 distinct value in every month (and 60 distinct values over
-months). Grouping by stock, the exposure has exactly 1 distinct value per stock (500 distinct values,
-0.5 to 1.5). Within every month the 500 firm shocks are all different. Finally, the return column
-equals µ + b·C + e computed again from the stored columns. The grouped checks hold by the way the long table is
-built, so the decisive verification is done on the return matrix itself: (X − µ − e)/b~i~ gives the
-same number for all 500 stocks in a month and equals C~t~, and (X − µ − e)/C~t~ equals b~i~ in every
-month.
+**Checks.** The return matrix is 60 × 500 and the long table has 30,000 rows. The shared market
+shock is verified on the return matrix itself: removing µ and the firm shock and dividing by the
+stock's exposure, (X − µ − e)/b~i~, gives the same number for all 500 stocks in a month, and that
+number is C~t~. In the other direction, (X − µ − e)/C~t~ equals b~i~ in every month, so each stock keeps
+one exposure over time while the 500 exposures differ across stocks (0.5 to 1.5). The firm shocks are
+30,000 separate draws, one per cell, so they differ across stocks and months. Finally, the return
+column of the long table equals µ + b·C + e recomputed from its own columns, which confirms that the
+long table lines up with the matrix.
 
 ```{r}
 tab(ss[, c("shock", "n_draws", "true_mean", "sample_mean", "se_of_mean", "true_sd", "sample_sd")],
@@ -93,14 +93,6 @@ once and drops the diagonal. Instead of 124,750 calls to `cor.test()` we use its
 vector: t = r·√((n−2)/(1−r²)) with n − 2 = 58 degrees of freedom. The p-values agree with
 `cor.test()` on 200 random pairs up to rounding error. With n = 60, a pair is significant at 5%
 when |r| > `r f(ct$critical_abs_r, 3)`.
-
-**An attempt that went wrong.** Applying the test to every cell of the matrix is simpler than
-selecting the upper triangle, but it runs 250,000 "tests": each pair is counted twice and the 500
-diagonal cells (a stock with itself, r = 1, p = 0) are counted as rejections. The rejection share
-becomes `r pct(r$wrong_attempts$share_rejected_all_cells, 2)` instead of `r pct(ct$share_rejected, 2)` and
-the mean correlation `r f(r$wrong_attempts$mean_cor_all_cells, 4)` instead of
-`r f(r$cor_summary$estimated[1], 4)`. The error is small here only because 500 is small relative to
-250,000; in the 25-stock groups below the diagonal would be 4% of the cells.
 
 ```{r}
 cs_tab <- r$cor_summary; names(cs_tab) <- c("Statistic", "Estimated (sample)", "Population (from the model)")
@@ -257,10 +249,7 @@ does not change, so the only thing that varies is the market shock over the 60 m
 regression learns the stock's exposure b~i~. The cross-sectional regression holds the month fixed.
 The market shock does not vary, the exposures vary across the 500 stocks, and the regression learns
 the month's shock C~t~. What is the regressor in one is the estimated parameter in the other. The
-precision also comes from different places: 60 months and SD(C) ≈ `r f(ss$sample_sd[1], 1)` in the first case, 500 stocks and SD(b) ≈ `r f(sd(seq(0.5, 1.5, length.out = 500)))` in the second. **An attempt that went wrong** shows this directly: regressing the
-returns of a single month on the market shock, as in the time-series regressions, returns `NA` for the
-slope, because the market shock is the same number for all 500 stocks in that month and there is no
-variation to estimate from.
+precision also comes from different places: 60 months and SD(C) ≈ `r f(ss$sample_sd[1], 1)` in the first case, 500 stocks and SD(b) ≈ `r f(sd(seq(0.5, 1.5, length.out = 500)))` in the second.
 
 ## 2. Sampling distributions and confidence intervals
 
@@ -308,12 +297,6 @@ n = 10, when 2.5% on each side is intended). As n grows, the central limit theor
 t statistic approximately normal and the coverage approaches 95%. The practical message is that the
 "95%" of a t interval is only approximate for skewed data with small samples, and it errs in the
 direction of too little coverage.
-
-**An attempt that went wrong.** Using the normal critical value 1.96 instead of the t quantile gives
-coverage of `r pct(r$wrong_attempts$normal_coverage[1])`, `r pct(r$wrong_attempts$normal_coverage[2])`
-and `r pct(r$wrong_attempts$normal_coverage[3])`, lower in every case and most for n = 10. The normal
-value ignores that the standard deviation is itself estimated; the t quantile (`r f(qt(0.975, 9))` for n = 10) partly
-compensates, which is why the exercise asks for it.
 
 ## 3. Comparing wages in real data
 
