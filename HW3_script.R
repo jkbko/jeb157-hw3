@@ -5,7 +5,7 @@
 library(lmtest)
 library(sandwich)
 
-seed <- 157          # reported in the PDF; one seed for the whole script
+seed <- 157
 set.seed(seed)
 
 dir.create("data", showWarnings = FALSE)
@@ -19,13 +19,12 @@ open_png <- function(name, width = 1800, height = 1200) {
   png(file.path("output/figures", paste0(name, ".png")), width, height, res = 220)
 }
 
-# Every validity check is recorded here and saved as an audit file at the end.
 audit <- data.frame(check = character(), value = character(), passed = logical())
 add_check <- function(check, value, passed) {
   audit <<- rbind(audit, data.frame(check, value = as.character(value), passed))
 }
 
-results <- list(seed = seed)   # numbers used by the PDF report
+results <- list(seed = seed)
 
 without_advancing_rng <- function(expr) {
   saved_stream <- get(".Random.seed", envir = globalenv())
@@ -33,9 +32,7 @@ without_advancing_rng <- function(expr) {
   expr
 }
 
-# =============================================================================
-# 1. Diversification, correlation, and market exposure
-# =============================================================================
+# ==== 1. Diversification, correlation, and market exposure ====
 
 # ---- 1.1 Simulating the data ------------------------------------------------
 
@@ -45,9 +42,8 @@ mu <- 1
 sd_market <- 4
 sd_firm <- 8
 
-exposure <- seq(0.5, 1.5, length.out = n_stocks)            # b_i, fixed per stock
-market_shock <- rnorm(n_months, mean = 0, sd = sd_market)   # C_t, one per month
-# Rows are months, columns are stocks.
+exposure <- seq(0.5, 1.5, length.out = n_stocks)
+market_shock <- rnorm(n_months, mean = 0, sd = sd_market)
 firm_shock <- matrix(rnorm(n_months * n_stocks, mean = 0, sd = sd_firm),
                      nrow = n_months, ncol = n_stocks)
 
@@ -66,8 +62,7 @@ rm(returns_wrong, implied_exposure_wrong)
 
 dimnames(returns) <- list(NULL, paste0("stock_", seq_len(n_stocks)))
 
-# Long stock-month table. expand.grid() varies month fastest, which is the same
-# order in which as.vector() unrolls a months-by-stocks matrix.
+# Long table: month varies fastest, the same order as as.vector() on the matrix.
 stock_month <- expand.grid(month = seq_len(n_months), stock = seq_len(n_stocks))
 stock_month$market_shock <- market_shock[stock_month$month]
 stock_month$exposure <- exposure[stock_month$stock]
@@ -114,11 +109,11 @@ results$cor_market_firm_mean <- cor(market_shock, rowMeans(firm_shock))
 
 # ---- 1.2 Correlation between stock returns ----------------------------------
 
-return_cor <- cor(returns)                    # 500 x 500, from 60 monthly observations
-is_pair <- upper.tri(return_cor)              # each distinct pair once, no diagonal
+return_cor <- cor(returns)
+is_pair <- upper.tri(return_cor)
 pair_cor <- return_cor[is_pair]
 
-# Vectorised version of cor.test(): t = r * sqrt((n - 2) / (1 - r^2)), df = n - 2.
+# cor.test() formula applied to all pairs at once.
 cor_df <- n_months - 2
 pair_t <- pair_cor * sqrt(cor_df / (1 - pair_cor^2))
 pair_p <- 2 * pt(-abs(pair_t), df = cor_df)
@@ -141,7 +136,6 @@ add_check("1.2 vectorised p-values equal cor.test() on 200 random pairs (max abs
           max(abs(p_from_cor_test - pair_p[check_rows])),
           isTRUE(all.equal(p_from_cor_test, pair_p[check_rows])))
 
-# Population correlations implied by the data-generating process, for comparison.
 true_sd_return <- sqrt(exposure^2 * sd_market^2 + sd_firm^2)
 true_cor <- outer(exposure, exposure) * sd_market^2 / outer(true_sd_return, true_sd_return)
 true_pair_cor <- true_cor[is_pair]
@@ -169,14 +163,12 @@ shown_stocks <- c(1, 2, 250, 251, 499, 500)
 cor_excerpt <- round(return_cor[shown_stocks, shown_stocks], 2)
 write.csv(cor_excerpt, "output/tables/1_2_correlation_matrix_excerpt.csv")
 
-# 25 lowest- and 25 highest-exposure stocks (exposure is sorted increasingly).
 group_average <- function(stocks, label) {
   in_group <- upper.tri(return_cor[stocks, stocks])
   data.frame(group = label, n_stocks = length(stocks), n_pairs = sum(in_group),
              exposure_from = min(exposure[stocks]), exposure_to = max(exposure[stocks]),
              mean_estimated_cor = mean(return_cor[stocks, stocks][in_group]),
              mean_population_cor = mean(true_cor[stocks, stocks][in_group]),
-             # same formula with the realised variance of the 60 market shocks
              mean_implied_cor = mean(implied_cor[stocks, stocks][in_group]),
              share_rejected = mean(abs(return_cor[stocks, stocks][in_group]) > critical_r))
 }
@@ -196,12 +188,11 @@ results$exposure_groups <- exposure_groups
 portfolio_sizes <- c(1, 2, 5, 10, 20, 50, 100, 250, 500)
 n_portfolios <- 100
 
-# Draw portfolios until we have 100 DISTINCT ones (or all that exist: 1 for N = 500).
 draw_distinct_portfolios <- function(size) {
   n_target <- min(n_portfolios, choose(n_stocks, size))
   portfolios <- list()
   while (length(portfolios) < n_target) {
-    candidate <- sort(sample(n_stocks, size))      # without replacement within portfolio
+    candidate <- sort(sample(n_stocks, size))
     key <- paste(candidate, collapse = "-")
     if (is.null(portfolios[[key]])) portfolios[[key]] <- candidate
   }
@@ -236,8 +227,6 @@ diversification_summary <- do.call(rbind, lapply(by_size, function(d) {
              mean_variance = mean(d$variance),
              sd_of_variances = if (nrow(d) > 1) sd(d$variance) else NA,
              min_variance = min(d$variance), max_variance = max(d$variance),
-             # variance implied by the model for each portfolio, averaged:
-             # bbar^2 * (realised variance of C) + 64 / N
              mean_implied_variance = mean(d$mean_exposure^2 * market_variance + sd_firm^2 / d$n_stocks))
 }))
 save_table(diversification_summary, "1_3_diversification_summary")
@@ -245,7 +234,6 @@ add_check("1.3 portfolios per size (100 each, 1 for N = 500)",
           paste(diversification_summary$n_portfolios, collapse = ", "),
           all(diversification_summary$n_portfolios == c(rep(100, 8), 1)))
 
-# Why the 500-stock portfolio differs from var(C): R_t = mu + bbar*C_t + ebar_t.
 mean_firm_shock <- rowMeans(firm_shock)
 all_stock_decomposition <- data.frame(
   variance_all_500 = var(rowMeans(returns)),
@@ -279,8 +267,7 @@ results$all_stock_decomposition <- all_stock_decomposition
 
 # ---- 1.4 Market exposure over time and across stocks -------------------------
 
-# (a) Time series: one regression per stock on the 60 months. lm() with a matrix
-# response fits all 500 regressions at once (same regressor, different outcomes).
+# (a) Time series: one regression per stock on the 60 months.
 time_series_fit <- lm(returns ~ market_shock)
 residual_sd <- sqrt(colSums(residuals(time_series_fit)^2) / (n_months - 2))
 time_series_betas <- data.frame(
@@ -388,9 +375,7 @@ results$beta_summary <- beta_summary
 results$cross_section_selected <- cross_section_selected
 results$cross_section_summary <- cross_section_summary
 
-# =============================================================================
-# 2. Sampling distributions and confidence intervals
-# =============================================================================
+# ==== 2. Sampling distributions and confidence intervals ====
 
 true_mean <- 4
 n_replications <- 2000
@@ -432,7 +417,6 @@ interval_summary$coverage_mc_se <- sqrt(0.95 * 0.05 / n_replications)
 save_table(interval_summary, "2_interval_summary")
 results$interval_summary <- interval_summary
 
-# First 100 intervals per sample size: width and coverage made visible.
 open_png("2_example_intervals", width = 2200, height = 950)
 par(mfrow = c(1, 3), mar = c(4.2, 4.2, 2.5, 0.5))
 example_intervals <- interval_sims[interval_sims$replication <= 100, ]
@@ -465,12 +449,10 @@ legend("topright", bty = "n", lwd = 2, lty = c(1, 2), col = c("steelblue", "fire
        legend = c("Normal approx.", "True mean 4"))
 dev.off()
 
-# =============================================================================
-# 3. Comparing wages in real data
-# =============================================================================
+# ==== 3. Comparing wages in real data ====
 
 data("wage1", package = "wooldridge")
-write.csv(wage1, "data/wage1_raw.csv", row.names = FALSE)   # raw data as used
+write.csv(wage1, "data/wage1_raw.csv", row.names = FALSE)
 
 wage_variables <- c("wage", "female", "educ", "exper")
 wage_data <- wage1[complete.cases(wage1[, wage_variables]), wage_variables]
@@ -495,7 +477,7 @@ save_table(wage_descriptives, "3_wage_descriptives")
 wage_women <- wage_data$wage[wage_data$female == 1]
 wage_men <- wage_data$wage[wage_data$female == 0]
 welch <- t.test(wage_women, wage_men, alternative = "two.sided", var.equal = FALSE,
-                conf.level = 0.95)                       # difference = women - men
+                conf.level = 0.95)
 welch_result <- data.frame(mean_women = mean(wage_women), mean_men = mean(wage_men),
                            difference_women_minus_men = mean(wage_women) - mean(wage_men),
                            std_error = welch$stderr, t_stat = welch$statistic,
@@ -533,9 +515,7 @@ results$wage_sample <- wage_sample
 results$wage_descriptives <- wage_descriptives
 results$welch_result <- welch_result
 
-# =============================================================================
-# 4. Omitted variables in a simulation
-# =============================================================================
+# ==== 4. Omitted variables in a simulation ====
 
 true_educ_effect <- 1.5
 
@@ -545,7 +525,6 @@ simulate_wages <- function(n = 200) {
   wage <- 10 + true_educ_effect * educ + 3 * ability + rnorm(n, mean = 0, sd = 5)
   data.frame(ability, educ, wage)
 }
-# Returns the education coefficient from the short (no ability) and long model.
 estimate_educ_coefficients <- function(d) {
   c(short = unname(coef(lm(wage ~ educ, data = d))["educ"]),
     long = unname(coef(lm(wage ~ educ + ability, data = d))["educ"]))
@@ -567,7 +546,6 @@ omitted_one_sample <- rbind(tidy_model(short_model, "wage ~ educ"),
                             tidy_model(long_model, "wage ~ educ + ability"))
 save_table(omitted_one_sample, "4_one_sample_regressions")
 
-# What the short regression converges to: 1.5 + 3 * cov(S, A) / var(S) = 1.5 + 3 * 2 / 8.
 short_population_slope <- true_educ_effect + 3 * 2 / (2^2 * 1 + 2^2)
 educ_ability_relation <- data.frame(
   correlation = cor(sim_wages$educ, sim_wages$ability),
@@ -634,9 +612,7 @@ results$educ_ability_relation <- educ_ability_relation
 results$omitted_one_sample <- omitted_one_sample
 results$omitted_repeated_summary <- omitted_repeated_summary
 
-# =============================================================================
-# 5. Regression analysis of wages (same complete-case data as Exercise 3)
-# =============================================================================
+# ==== 5. Regression analysis of wages (same complete-case data as Exercise 3) ====
 
 wage_gap_model <- lm(wage ~ female, data = wage_data)
 wage_adjusted_model <- lm(wage ~ female + educ + exper, data = wage_data)
@@ -656,13 +632,12 @@ wage_model_fit <- data.frame(
   residual_sd = c(sigma(wage_gap_model), sigma(wage_adjusted_model)))
 save_table(wage_model_fit, "5_wage_model_fit")
 
-breusch_pagan <- bptest(wage_adjusted_model)     # H0: homoscedastic errors
+breusch_pagan <- bptest(wage_adjusted_model)
 breusch_pagan_result <- data.frame(statistic = breusch_pagan$statistic,
                                    df = breusch_pagan$parameter,
                                    p_value = breusch_pagan$p.value, row.names = NULL)
 save_table(breusch_pagan_result, "5_breusch_pagan")
 
-# HC1 = White's estimator with the n / (n - k) small-sample correction.
 robust_test <- coeftest(wage_adjusted_model, vcov. = vcovHC(wage_adjusted_model, type = "HC1"))
 conventional <- summary(wage_adjusted_model)$coefficients
 standard_error_comparison <- data.frame(
@@ -682,7 +657,6 @@ add_check("5 robust standard errors leave the coefficient estimates unchanged",
           isTRUE(all.equal(standard_error_comparison$estimate,
                            standard_error_comparison$estimate_in_robust_table)))
 
-# The simple model's robust SE should be close to the Welch SE from Exercise 3.
 gap_standard_errors <- data.frame(
   welch_se = welch_result$std_error,
   ols_conventional_se = summary(wage_gap_model)$coefficients["female", "Std. Error"],
@@ -704,9 +678,7 @@ results$standard_error_comparison <- standard_error_comparison
 results$gap_standard_errors <- gap_standard_errors
 results$share_negative_fitted <- mean(fitted(wage_adjusted_model) < 0)
 
-# =============================================================================
-# Audit files
-# =============================================================================
+# ==== Audit files ====
 
 results$n_checks <- nrow(audit)
 results$wrong_attempts <- list(
