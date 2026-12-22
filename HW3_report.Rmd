@@ -35,16 +35,7 @@ img { display: block; margin: 4px auto; } p { margin: 5px 0; text-align: justify
 h2, h3 { page-break-after: avoid; } table, img { page-break-inside: avoid; }
 </style>
 
-**How the work is organised.** One script, `HW3_script.R`, produces everything: run it in a clean
-session with the working directory set to its folder. It uses base R plus `wooldridge`, `lmtest`
-and `sandwich`. A single seed, **`set.seed(`r r$seed`)`**, is set once at the top. Tables go to
-`output/tables/`, figures to `output/figures/`, and the raw `wage1` data to `data/wage1_raw.csv`.
-**Validity:** every check described below is recorded by a helper `add_check()` into
-`output/audit_checks.csv` (`r r$n_checks` checks); the script stops with an error if any of them fails.
-**Attempts that went wrong** are kept in the script under the comment `Attempt that went wrong`
-(four in total, described in the relevant sections below). They are executed, and their wrong result
-is written to the audit file. Those that draw random numbers are run through a helper that restores
-the random number stream afterwards, so they do not change any reported result.
+
 
 ## 1. Diversification, correlation, and market exposure
 
